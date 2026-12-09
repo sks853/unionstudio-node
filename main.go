@@ -1,3 +1,4 @@
+// UnionStudio 把多台上游推理实例聚合成一个 OpenAI 兼容端点。
 package main
 
 import (

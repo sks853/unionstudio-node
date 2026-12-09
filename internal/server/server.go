@@ -283,7 +283,7 @@ func (s *Server) bodyForLog(body []byte) string {
 }
 
 // joinTarget 把对外路径拼到上游 base_url 上。
-// 上游 base_url 一般已经带版本段（如 http://127.0.0.1:1234/v1），
+// 上游 base_url 一般已经带版本段（如 http://host:8000/v1），
 // 而对外的路径同样以 /v1 开头，直接相加会得到 /v1/v1/responses，
 // 因此先把重复的版本段剥掉再拼。
 func joinTarget(base, path string) string {

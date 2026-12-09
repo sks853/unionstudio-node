@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-09
+
+### 变更
+
+- 去除所有与特定产品绑定的措辞与地址：代码注释、页面文案、变更记录、示例配置一律改为「上游实例」等中性表述，示例地址换成中性的内网占位。
+- 示例配置中的设备名与 IP 改为占位值，不携带任何实际部署信息。
+
 ## [0.2.0] - 2026-12-09
 
 ### 新增
@@ -28,11 +35,13 @@
 
 ### 修复
 
+- 修正上游路径拼接：`base_url` 已带 `/v1` 时，透传路径不再产生 `/v1/v1/responses` 这类重复版本段，真实上游此前会返回 `Unexpected endpoint or method`。
 
 ## [0.1.0] - 2026-12-09
 
 ### 新增
 
+- 上游注册表：增删改上游实例（`base_url`、`api_key`、槽位数、启用开关），改动即时落盘并热生效。
 - 模型聚合：`GET /v1/models` 返回所有上游模型的并集，每条带 `x_union_concurrency`（各上游槽位之和）、`x_union_upstreams`、`x_union_inflight`。
 - 请求透传：`POST /v1/chat/completions`、`/v1/completions`、`/v1/responses`、`/v1/embeddings`，SSE 逐块刷新，不缓冲。
 - 并发调度：按 `(上游, 模型)` 维护槽位池，先挑负载率最低且有空槽的上游，全部占满时按 `queue_timeout_sec` 排队，超时返回 `429 slots_exhausted`。

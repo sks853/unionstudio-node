@@ -15,8 +15,8 @@
   "upstreams": [
     {
       "id": "a",
-      "name": "A 设备",
-      "base_url": "http://192.168.66.39:1234/v1",
+      "name": "实例 A",
+      "base_url": "http://192.168.1.10:8000/v1",
       "api_key": "",
       "slots": 1,
       "timeout_sec": 0,
@@ -24,8 +24,8 @@
     },
     {
       "id": "b",
-      "name": "B 设备",
-      "base_url": "http://172.16.0.189:32111/v1",
+      "name": "实例 B",
+      "base_url": "http://192.168.1.11:8000/v1",
       "api_key": "",
       "slots": 1,
       "timeout_sec": 0,

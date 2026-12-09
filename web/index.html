@@ -80,13 +80,14 @@
     </table>
     <div class="form">
       <div><label>ID</label><input id="f_id" placeholder="a" /></div>
-      <div><label>名称</label><input id="f_name" placeholder="A 设备" /></div>
-      <div><label>Base URL</label><input id="f_url" placeholder="http://192.168.1.10:1234/v1" /></div>
+      <div><label>名称</label><input id="f_name" placeholder="实例 A" /></div>
+      <div><label>Base URL</label><input id="f_url" placeholder="http://192.168.1.10:8000/v1" /></div>
       <div><label>API Key</label><input id="f_key" placeholder="可留空" /></div>
       <div><label>槽位</label><input id="f_slots" type="number" min="1" value="1" /></div>
       <div><label>启用</label><select id="f_enabled"><option value="1">是</option><option value="0">否</option></select></div>
       <div><button onclick="saveUp()">保存上游</button></div>
     </div>
+    <div class="hint">槽位对应上游实例自身的并行上限（parallel）。改动会立即写回配置文件并生效，不影响正在进行的请求。</div>
   </section>
 
   <section>
