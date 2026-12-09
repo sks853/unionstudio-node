@@ -318,7 +318,7 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 	s.LastError = ""
 
 	// 槽位容量跟随配置与模型集合变化重建；额度按 (实例, 模型) 取，
-// 同一实例上不同模型的并行度可以不同。已有池就地调整额度，不打断在飞请求。
+	// 同一实例上不同模型的并行度可以不同。已有池就地调整额度，不打断在飞请求。
 	want := map[string]bool{}
 	for _, m := range models {
 		want[m] = true
@@ -330,14 +330,27 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 			r.pools[key] = newPool(c)
 		}
 	}
+	// 清理已不存在的模型；但曾经配置过额度的模型即使暂时失联也保留槽位池，
+	// 恢复后直接沿用，不用重新配置。
 	prefix := u.ID + "\x00"
 	for key := range r.pools {
-		if len(key) > len(prefix) && key[:len(prefix)] == prefix {
-			if !want[key[len(prefix):]] {
-				delete(r.pools, key)
-			}
+		if len(key) <= len(prefix) || key[:len(prefix)] != prefix {
+			continue
+		}
+		m := key[len(prefix):]
+		if want[m] {
+			continue
+		}
+		if _, configured := u.ModelSlots[m]; !configured {
+			delete(r.pools, key)
 		}
 	}
+}
+
+// FetchModels 用给定的地址与密钥拉一次模型列表，供新建上游时预览。
+func (r *Router) FetchModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+	models, _, err := r.fetchModels(ctx, &store.Upstream{BaseURL: baseURL, APIKey: apiKey})
+	return models, err
 }
 
 func (r *Router) fetchModels(ctx context.Context, u *store.Upstream) ([]string, time.Duration, error) {
@@ -522,11 +535,12 @@ type Status struct {
 // UpstreamView 是上游的运行态快照。
 type UpstreamView struct {
 	store.Upstream
-	Healthy  bool         `json:"healthy"`
-	Models   []string     `json:"models"`
+	Healthy  bool           `json:"healthy"`
+	Models   []string       `json:"models"`
+	Lost     []string       `json:"lost_models"` // 配置过但当前上游不再提供的模型
 	Inflight map[string]int `json:"inflight"`
-	LastErr  string       `json:"last_error"`
-	Latency  int64        `json:"latency_ms"`
+	LastErr  string         `json:"last_error"`
+	Latency  int64          `json:"latency_ms"`
 }
 
 // Snapshot 汇总状态。
@@ -543,6 +557,19 @@ func (r *Router) Snapshot(version string) Status {
 			v.Models = append([]string{}, s.Models...)
 			v.LastErr = s.LastError
 			v.Latency = s.LatencyMS
+		}
+		// 配置过额度、但这台实例当前不再提供的模型：保留设置，标记失联。
+		if len(u.ModelSlots) > 0 {
+			live := make(map[string]bool, len(v.Models))
+			for _, m := range v.Models {
+				live[m] = true
+			}
+			for m := range u.ModelSlots {
+				if !live[m] {
+					v.Lost = append(v.Lost, m)
+				}
+			}
+			sort.Strings(v.Lost)
 		}
 		for key, p := range r.pools {
 			if len(key) > len(u.ID) && key[:len(u.ID)] == u.ID && key[len(u.ID)] == 0 {

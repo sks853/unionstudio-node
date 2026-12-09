@@ -24,10 +24,10 @@ import (
 
 // Upstream 是一台上游推理实例，任何提供 OpenAI 兼容接口的服务都可以接入。
 type Upstream struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	BaseURL    string `json:"base_url"`
-	APIKey     string `json:"api_key"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	BaseURL    string         `json:"base_url"`
+	APIKey     string         `json:"api_key"`
 	Slots      int            `json:"slots"`                 // 该实例的默认并发额度，未单独配置的模型都用它
 	ModelSlots map[string]int `json:"model_slots,omitempty"` // 按模型覆盖默认并发额度，例如 {"模型A":1,"模型B":3}
 	TimeoutSec int            `json:"timeout_sec"`           // 单个请求的读超时，0 表示不限

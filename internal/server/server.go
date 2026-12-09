@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/upstreams", s.handlePutUpstream)
 	mux.HandleFunc("DELETE /api/upstreams/{id}", s.handleDeleteUpstream)
 	mux.HandleFunc("POST /api/upstreams/{id}/probe", s.handleProbe)
+	mux.HandleFunc("POST /api/probe-models", s.handleProbeModels)
 
 	mux.HandleFunc("GET /", s.handleIndex)
 	return mux
@@ -405,9 +406,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	msg, at := s.st.LastError()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"config":         s.st.Snapshot(),
-		"path":           s.st.Path(),
-		"config_error":   msg,
+		"config":          s.st.Snapshot(),
+		"path":            s.st.Path(),
+		"config_error":    msg,
 		"config_error_at": at,
 	})
 }
@@ -463,6 +464,30 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 		"config":           next,
 		"restart_required": next.Listen != oldListen,
 	})
+}
+
+func (s *Server) handleProbeModels(w http.ResponseWriter, r *http.Request) {
+	var p struct {
+		BaseURL string `json:"base_url"`
+		APIKey  string `json:"api_key"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&p); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
+	if base == "" {
+		writeErr(w, http.StatusBadRequest, "bad_base_url", "base_url 不能为空")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	models, err := s.rt.FetchModels(ctx, base, strings.TrimSpace(p.APIKey))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "probe_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": models})
 }
 
 func (s *Server) handleListUpstreams(w http.ResponseWriter, r *http.Request) {
