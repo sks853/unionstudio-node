@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>UnionStudio</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#161b22; --panel2:#1c232c; --line:#2a323d;
+    --txt:#e6edf3; --dim:#8b98a5; --ok:#3fb950; --warn:#d29922; --err:#f85149;
+    --accent:#4493f8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+       font:13px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}
+  header{display:flex;align-items:baseline;gap:16px;padding:14px 20px;
+         border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
+  header .meta{color:var(--dim);font-size:12px}
+  header .meta b{color:var(--txt);font-weight:500}
+  main{padding:16px 20px;display:flex;flex-direction:column;gap:16px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  section > h2{margin:0;padding:10px 14px;font-size:12px;font-weight:600;
+               color:var(--dim);letter-spacing:.6px;text-transform:uppercase;
+               border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:8px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--dim);font-weight:500;font-size:12px}
+  tr:last-child td{border-bottom:none}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+  .ok{background:var(--ok)} .bad{background:var(--err)} .idle{background:#57606a}
+  .tag{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);
+       color:var(--dim);font-size:11px;margin-right:4px}
+  .bar{position:relative;height:6px;background:var(--panel2);border-radius:3px;min-width:70px}
+  .bar > i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px}
+  .bar > i.full{background:var(--warn)}
+  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
+         border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px}
+  button:hover{border-color:var(--accent);color:#fff}
+  button.danger:hover{border-color:var(--err);color:var(--err)}
+  input,select{background:var(--bg);color:var(--txt);border:1px solid var(--line);
+               border-radius:6px;padding:6px 8px;font-size:12px;width:100%}
+  .form{display:grid;grid-template-columns:1.1fr 1fr 2.4fr 1.4fr .6fr .7fr auto;
+        gap:8px;padding:12px 14px;align-items:end}
+  .form label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
+  .empty{padding:14px;color:var(--dim)}
+  .err{color:var(--err)}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .hint{color:var(--dim);font-size:11px;padding:8px 14px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<header>
+  <h1>UnionStudio</h1>
+  <span class="meta">版本 <b id="ver">-</b></span>
+  <span class="meta">运行 <b id="uptime">-</b></span>
+  <span class="meta">监听 <b id="listen">-</b></span>
+  <span class="meta">累计请求 <b id="total">-</b></span>
+  <span class="meta" id="conn" style="margin-left:auto">连接中…</span>
+</header>
+
+<main>
+  <section>
+    <h2>上游实例</h2>
+    <table>
+      <thead><tr>
+        <th>状态</th><th>ID / 名称</th><th>地址</th><th>槽位</th>
+        <th>在飞</th><th>模型</th><th class="num">探活</th><th></th>
+      </tr></thead>
+      <tbody id="ups"></tbody>
+    </table>
+    <div class="form">
+      <div><label>ID</label><input id="f_id" placeholder="a" /></div>
+      <div><label>名称</label><input id="f_name" placeholder="A 设备" /></div>
+      <div><label>Base URL</label><input id="f_url" placeholder="http://192.168.1.10:1234/v1" /></div>
+      <div><label>API Key</label><input id="f_key" placeholder="可留空" /></div>
+      <div><label>槽位</label><input id="f_slots" type="number" min="1" value="1" /></div>
+      <div><label>启用</label><select id="f_enabled"><option value="1">是</option><option value="0">否</option></select></div>
+      <div><button onclick="saveUp()">保存上游</button></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span>聚合模型</span><span id="q" style="text-transform:none;font-weight:400"></span></h2>
+    <table>
+      <thead><tr>
+        <th>模型</th><th class="num">并发额度</th><th class="num">在飞</th><th>分布</th>
+      </tr></thead>
+      <tbody id="models"></tbody>
+    </table>
+    <div class="hint">并发额度 = 所有提供该模型的上游槽位之和。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
+  </section>
+
+  <section>
+    <h2>最近请求</h2>
+    <table>
+      <thead><tr>
+        <th>时间</th><th>模型</th><th>上游</th><th>路径</th>
+        <th class="num">状态</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
+      </tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtDur = s => {
+  if (s < 60) return s + 's';
+  const m = Math.floor(s / 60), h = Math.floor(m / 60);
+  return h ? `${h}h${m % 60}m` : `${m}m${s % 60}s`;
+};
+const fmtTime = iso => {
+  const d = new Date(iso);
+  return isNaN(d) ? '-' : d.toLocaleTimeString('zh-CN', {hour12:false});
+};
+
+function render(st) {
+  $('ver').textContent = st.version;
+  $('uptime').textContent = fmtDur(st.uptime_sec);
+  $('listen').textContent = st.listen;
+  $('total').textContent = st.requests_total;
+
+  $('ups').innerHTML = (st.upstreams || []).map(u => {
+    const dot = !u.enabled ? 'idle' : (u.healthy ? 'ok' : 'bad');
+    const inflight = Object.values(u.inflight || {}).reduce((a, b) => a + b, 0);
+    const pct = Math.min(100, u.slots ? inflight / u.slots * 100 : 0);
+    const models = (u.models || []).map(m => `<span class="tag">${esc(m)}</span>`).join('') || '<span class="err">无</span>';
+    return `<tr>
+      <td><span class="dot ${dot}"></span>${!u.enabled ? '停用' : (u.healthy ? '在线' : '离线')}</td>
+      <td><b>${esc(u.id)}</b><br><span class="tag">${esc(u.name)}</span></td>
+      <td class="mono">${esc(u.base_url)}</td>
+      <td class="num">${u.slots}</td>
+      <td><div class="bar" title="${inflight}/${u.slots}"><i class="${inflight >= u.slots ? 'full' : ''}" style="width:${pct}%"></i></div></td>
+      <td>${models}</td>
+      <td class="num">${u.latency_ms || 0}ms${u.last_error ? `<br><span class="err" title="${esc(u.last_error)}">错误</span>` : ''}</td>
+      <td style="white-space:nowrap">
+        <button onclick="probe('${esc(u.id)}')">探活</button>
+        <button class="danger" onclick="delUp('${esc(u.id)}')">删除</button>
+      </td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="empty">还没有配置上游</td></tr>`;
+
+  $('models').innerHTML = (st.models || []).map(m => {
+    const dist = m.routes.map(r => {
+      const pct = r.slots ? Math.min(100, r.inflight / r.slots * 100) : 0;
+      return `<span class="tag" title="${r.inflight}/${r.slots}">${esc(r.upstream_id)}
+        <span class="bar" style="display:inline-block;width:40px;vertical-align:middle">
+          <i class="${r.inflight >= r.slots ? 'full' : ''}" style="width:${pct}%"></i></span></span>`;
+    }).join('');
+    return `<tr>
+      <td><b>${esc(m.id)}</b></td>
+      <td class="num">${m.concurrency}</td>
+      <td class="num">${m.inflight}</td>
+      <td>${dist}</td></tr>`;
+  }).join('') || `<tr><td colspan="4" class="empty">没有可用模型，检查上游是否加载了模型</td></tr>`;
+
+  $('q').textContent = (st.models || []).length
+    ? `${st.models.length} 个模型，总槽位 ${st.models.reduce((a, m) => a + m.concurrency, 0)}` : '';
+
+  $('recent').innerHTML = (st.recent || []).map(r => {
+    const code = r.status >= 500 ? 'err' : (r.status >= 400 ? '' : '');
+    return `<tr>
+      <td class="mono">${fmtTime(r.at)}</td>
+      <td>${esc(r.model)}</td>
+      <td>${esc(r.upstream_id || '-')}</td>
+      <td class="mono">${esc(r.path)}${r.stream ? ' <span class="tag">SSE</span>' : ''}</td>
+      <td class="num ${code}">${r.status}</td>
+      <td class="num">${r.ttft_ms >= 0 ? r.ttft_ms + 'ms' : '-'}</td>
+      <td class="num">${r.duration_ms}ms</td>
+      <td class="num">${r.bytes || 0}</td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="empty">暂无请求</td></tr>`;
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/status');
+    render(await r.json());
+    $('conn').textContent = '已连接';
+    $('conn').className = 'meta';
+  } catch (e) {
+    $('conn').textContent = '连接中断';
+    $('conn').className = 'meta err';
+  }
+}
+
+async function saveUp() {
+  const body = {
+    id: $('f_id').value.trim(),
+    name: $('f_name').value.trim(),
+    base_url: $('f_url').value.trim(),
+    api_key: $('f_key').value.trim(),
+    slots: parseInt($('f_slots').value || '1', 10),
+    enabled: $('f_enabled').value === '1'
+  };
+  if (!body.id || !body.base_url) return alert('ID 与 Base URL 必填');
+  const r = await fetch('/api/upstreams', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) { const t = await r.json(); return alert(t.error?.message || '保存失败'); }
+  $('f_id').value = $('f_name').value = $('f_url').value = $('f_key').value = '';
+  poll();
+}
+
+async function delUp(id) {
+  if (!confirm('删除上游 ' + id + ' ?')) return;
+  await fetch('/api/upstreams/' + encodeURIComponent(id), {method:'DELETE'});
+  poll();
+}
+
+async function probe(id) {
+  await fetch('/api/upstreams/' + encodeURIComponent(id) + '/probe', {method:'POST'});
+  poll();
+}
+
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

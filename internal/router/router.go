@@ -1,0 +1,438 @@
+// Package router 负责上游探活、模型聚合与并发槽位调度。
+package router
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"unionstudio/internal/store"
+)
+
+// ErrNoUpstream 表示没有任何上游提供该模型。
+var ErrNoUpstream = errors.New("没有可用上游提供该模型")
+
+// ErrBusy 表示所有候选上游的槽位在等待窗口内都没有空出。
+var ErrBusy = errors.New("槽位已满，排队超时")
+
+// State 是单个上游的运行态。
+type State struct {
+	ID        string    `json:"id"`
+	Healthy   bool      `json:"healthy"`
+	Models    []string  `json:"models"`
+	LatencyMS int64     `json:"latency_ms"`
+	LastError string    `json:"last_error"`
+	LastProbe time.Time `json:"last_probe"`
+	fails     int
+}
+
+// Route 是聚合视图里的一条上游记录。
+type Route struct {
+	UpstreamID   string `json:"upstream_id"`
+	UpstreamName string `json:"upstream_name"`
+	Slots        int    `json:"slots"`
+	Inflight     int    `json:"inflight"`
+}
+
+// ModelView 是聚合后的模型条目。
+type ModelView struct {
+	ID          string  `json:"id"`
+	Concurrency int     `json:"concurrency"` // 所有上游槽位之和
+	Inflight    int     `json:"inflight"`
+	Routes      []Route `json:"routes"`
+}
+
+// pool 是一个 (上游, 模型) 的槽位池。
+type pool struct {
+	cap      int
+	ch       chan struct{}
+	inflight int32
+	waiting  int32
+}
+
+func newPool(cap int) *pool { return &pool{cap: cap, ch: make(chan struct{}, cap)} }
+
+func (p *pool) tryAcquire() bool {
+	select {
+	case p.ch <- struct{}{}:
+		atomic.AddInt32(&p.inflight, 1)
+		return true
+	default:
+		return false
+	}
+}
+
+func (p *pool) acquire(ctx context.Context) error {
+	atomic.AddInt32(&p.waiting, 1)
+	defer atomic.AddInt32(&p.waiting, -1)
+	select {
+	case p.ch <- struct{}{}:
+		atomic.AddInt32(&p.inflight, 1)
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *pool) release() {
+	<-p.ch
+	atomic.AddInt32(&p.inflight, -1)
+}
+
+// Recent 是最近一次请求的记录。
+type Recent struct {
+	At         time.Time `json:"at"`
+	Model      string    `json:"model"`
+	UpstreamID string    `json:"upstream_id"`
+	Path       string    `json:"path"`
+	Status     int       `json:"status"`
+	TTFTms     int64     `json:"ttft_ms"`
+	DurationMS int64     `json:"duration_ms"`
+	Bytes      int64     `json:"bytes"`
+	Error      string    `json:"error,omitempty"`
+	Stream     bool      `json:"stream"`
+}
+
+// Router 是调度核心。
+type Router struct {
+	st     *store.Store
+	client *http.Client
+	start  time.Time
+
+	mu     sync.RWMutex
+	states map[string]*State
+	pools  map[string]*pool // key: upstreamID + "\x00" + model
+
+	logMu  sync.Mutex
+	recent []Recent
+
+	reqTotal atomic.Int64
+}
+
+// New 创建调度器。
+func New(st *store.Store) *Router {
+	return &Router{
+		st:     st,
+		client: &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 16}},
+		start:  time.Now(),
+		states: map[string]*State{},
+		pools:  map[string]*pool{},
+		recent: make([]Recent, 0, 256),
+	}
+}
+
+// Start 启动探活循环。
+func (r *Router) Start(ctx context.Context) {
+	go func() {
+		for {
+			r.ProbeAll(ctx)
+			interval := time.Duration(r.st.Snapshot().ProbeIntervalSec) * time.Second
+			if interval <= 0 {
+				interval = 5 * time.Second
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(interval):
+			}
+		}
+	}()
+}
+
+// ProbeAll 对所有上游探活一次。
+func (r *Router) ProbeAll(ctx context.Context) {
+	for _, u := range r.st.Upstreams() {
+		if !u.Enabled {
+			r.mu.Lock()
+			if s, ok := r.states[u.ID]; ok {
+				s.Healthy = false
+				s.Models = nil
+				s.LastError = "已禁用"
+			}
+			r.mu.Unlock()
+			continue
+		}
+		r.Probe(ctx, u)
+	}
+}
+
+// Probe 对单个上游探活，并同步槽位容量。
+func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	models, latency, err := r.fetchModels(pctx, u)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	s, ok := r.states[u.ID]
+	if !ok {
+		s = &State{ID: u.ID}
+		r.states[u.ID] = s
+	}
+	s.LastProbe = time.Now()
+	if err != nil {
+		s.fails++
+		s.LastError = err.Error()
+		if s.fails >= 2 {
+			s.Healthy = false
+			s.Models = nil
+		}
+		return
+	}
+	s.fails = 0
+	s.Healthy = true
+	s.Models = models
+	s.LatencyMS = latency.Milliseconds()
+	s.LastError = ""
+
+	// 槽位容量跟随配置与模型集合变化重建。
+	want := map[string]bool{}
+	for _, m := range models {
+		want[m] = true
+		key := u.ID + "\x00" + m
+		if p, ok := r.pools[key]; !ok || p.cap != u.Slots {
+			r.pools[key] = newPool(u.Slots)
+		}
+	}
+	prefix := u.ID + "\x00"
+	for key := range r.pools {
+		if len(key) > len(prefix) && key[:len(prefix)] == prefix {
+			if !want[key[len(prefix):]] {
+				delete(r.pools, key)
+			}
+		}
+	}
+}
+
+func (r *Router) fetchModels(ctx context.Context, u *store.Upstream) ([]string, time.Duration, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.BaseURL+"/models", nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if u.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+u.APIKey)
+	}
+	start := time.Now()
+	resp, err := r.client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, 0, fmt.Errorf("探活返回 %d", resp.StatusCode)
+	}
+	var payload struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, 0, err
+	}
+	out := make([]string, 0, len(payload.Data))
+	for _, d := range payload.Data {
+		out = append(out, d.ID)
+	}
+	sort.Strings(out)
+	return out, time.Since(start), nil
+}
+
+// Models 返回聚合后的模型视图。
+func (r *Router) Models() []ModelView {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	byModel := map[string]*ModelView{}
+	for _, u := range r.st.Snapshot().Upstreams {
+		if !u.Enabled {
+			continue
+		}
+		s := r.states[u.ID]
+		if s == nil || !s.Healthy {
+			continue
+		}
+		for _, m := range s.Models {
+			mv, ok := byModel[m]
+			if !ok {
+				mv = &ModelView{ID: m}
+				byModel[m] = mv
+			}
+			inflight := 0
+			if p, ok := r.pools[u.ID+"\x00"+m]; ok {
+				inflight = int(atomic.LoadInt32(&p.inflight))
+			}
+			mv.Concurrency += u.Slots
+			mv.Inflight += inflight
+			mv.Routes = append(mv.Routes, Route{
+				UpstreamID:   u.ID,
+				UpstreamName: u.Name,
+				Slots:        u.Slots,
+				Inflight:     inflight,
+			})
+		}
+	}
+	out := make([]ModelView, 0, len(byModel))
+	for _, mv := range byModel {
+		sort.Slice(mv.Routes, func(i, j int) bool { return mv.Routes[i].UpstreamID < mv.Routes[j].UpstreamID })
+		out = append(out, *mv)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// HasModel 判断聚合视图里是否存在该模型。
+func (r *Router) HasModel(model string) bool {
+	for _, m := range r.Models() {
+		if m.ID == model {
+			return true
+		}
+	}
+	return false
+}
+
+// Acquire 为一次请求选定上游并占用一个槽位。返回的 release 必须调用。
+func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, func(), error) {
+	type cand struct {
+		u *store.Upstream
+		p *pool
+	}
+	r.mu.RLock()
+	cands := make([]cand, 0, 4)
+	for _, u := range r.st.Snapshot().Upstreams {
+		if !u.Enabled {
+			continue
+		}
+		s := r.states[u.ID]
+		if s == nil || !s.Healthy {
+			continue
+		}
+		has := false
+		for _, m := range s.Models {
+			if m == model {
+				has = true
+				break
+			}
+		}
+		if !has {
+			continue
+		}
+		if p, ok := r.pools[u.ID+"\x00"+model]; ok {
+			cands = append(cands, cand{u: u, p: p})
+		}
+	}
+	r.mu.RUnlock()
+
+	if len(cands) == 0 {
+		return nil, nil, ErrNoUpstream
+	}
+
+	// 两轮：先挑负载率最低且能立刻拿到的，再退化为排队等待。
+	sort.Slice(cands, func(i, j int) bool {
+		li := float64(atomic.LoadInt32(&cands[i].p.inflight)) / float64(cands[i].p.cap)
+		lj := float64(atomic.LoadInt32(&cands[j].p.inflight)) / float64(cands[j].p.cap)
+		return li < lj
+	})
+	for _, c := range cands {
+		if c.p.tryAcquire() {
+			return c.u, c.p.release, nil
+		}
+	}
+	if err := cands[0].p.acquire(ctx); err != nil {
+		return nil, nil, ErrBusy
+	}
+	return cands[0].u, cands[0].p.release, nil
+}
+
+// Record 记录一次请求，保留最近 200 条。
+func (r *Router) Record(rec Recent) {
+	r.reqTotal.Add(1)
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+	r.recent = append(r.recent, rec)
+	if len(r.recent) > 200 {
+		r.recent = r.recent[len(r.recent)-200:]
+	}
+}
+
+// Metrics 返回统计计数。
+func (r *Router) Metrics() (total int64, uptime time.Duration) {
+	return r.reqTotal.Load(), time.Since(r.start)
+}
+
+// Status 生成给前端用的完整快照。
+type Status struct {
+	Version   string         `json:"version"`
+	Listen    string         `json:"listen"`
+	UptimeSec int64          `json:"uptime_sec"`
+	Requests  int64          `json:"requests_total"`
+	Upstreams []UpstreamView `json:"upstreams"`
+	Models    []ModelView    `json:"models"`
+	Recent    []Recent       `json:"recent"`
+}
+
+// UpstreamView 是上游的运行态快照。
+type UpstreamView struct {
+	store.Upstream
+	Healthy  bool         `json:"healthy"`
+	Models   []string     `json:"models"`
+	Inflight map[string]int `json:"inflight"`
+	LastErr  string       `json:"last_error"`
+	Latency  int64        `json:"latency_ms"`
+}
+
+// Snapshot 汇总状态。
+func (r *Router) Snapshot(version string) Status {
+	cfg := r.st.Snapshot()
+	models := r.Models()
+
+	r.mu.RLock()
+	views := make([]UpstreamView, 0, len(cfg.Upstreams))
+	for _, u := range cfg.Upstreams {
+		v := UpstreamView{Upstream: *u, Inflight: map[string]int{}}
+		if s := r.states[u.ID]; s != nil {
+			v.Healthy = s.Healthy
+			v.Models = append([]string{}, s.Models...)
+			v.LastErr = s.LastError
+			v.Latency = s.LatencyMS
+		}
+		for key, p := range r.pools {
+			if len(key) > len(u.ID) && key[:len(u.ID)] == u.ID && key[len(u.ID)] == 0 {
+				if n := int(atomic.LoadInt32(&p.inflight)); n > 0 {
+					v.Inflight[key[len(u.ID)+1:]] = n
+				}
+			}
+		}
+		views = append(views, v)
+	}
+	r.mu.RUnlock()
+
+	r.logMu.Lock()
+	recent := append([]Recent{}, r.recent...)
+	r.logMu.Unlock()
+	// 最新的在前
+	for i, j := 0, len(recent)-1; i < j; i, j = i+1, j-1 {
+		recent[i], recent[j] = recent[j], recent[i]
+	}
+	if len(recent) > 50 {
+		recent = recent[:50]
+	}
+
+	total, uptime := r.Metrics()
+	return Status{
+		Version:   version,
+		Listen:    cfg.Listen,
+		UptimeSec: int64(uptime.Seconds()),
+		Requests:  total,
+		Upstreams: views,
+		Models:    models,
+		Recent:    recent,
+	}
+}

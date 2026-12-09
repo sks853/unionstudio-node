@@ -1,0 +1,13 @@
+# 构建产物
+/bin/
+/dist/
+*.exe
+
+# 运行期数据（含 api_key，不入库）
+config.json
+config.local.json
+
+# 编辑器与临时文件
+.vscode/
+.idea/
+*.tmp
