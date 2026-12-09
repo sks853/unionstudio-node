@@ -132,6 +132,10 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 一进来就登记为「进行中」，这样长耗时的流式请求在结束前也能在面板上看到。
+	flight := s.rt.Begin(model, r.URL.Path)
+	defer s.rt.End(flight)
+
 	cfg := s.st.Snapshot()
 	queue := time.Duration(cfg.QueueTimeoutSec) * time.Second
 	if queue <= 0 {
@@ -161,6 +165,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	s.rt.SetUpstream(flight, up.ID)
 
 	target := joinTarget(up.BaseURL, r.URL.Path)
 	if target == "" {
@@ -204,6 +209,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Del("Content-Length")
 	w.Header().Del("Content-Encoding")
 	w.WriteHeader(resp.StatusCode)
+	s.rt.SetStream(flight, strings.Contains(resp.Header.Get("Content-Type"), "event-stream"))
 
 	logOn := s.jr.Enabled()
 	maxCapture := s.jr.MaxBody()
@@ -228,6 +234,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 				ttft = time.Since(start).Milliseconds()
 			}
 			written += int64(n)
+			s.rt.AddBytes(flight, int64(n))
 			if logOn && maxCapture > 0 && len(captured) < maxCapture {
 				room := maxCapture - len(captured)
 				if n <= room {

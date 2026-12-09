@@ -100,6 +100,29 @@ type Recent struct {
 	Stream     bool      `json:"stream"`
 }
 
+// InflightReq 是一条进行中的请求。它让面板在请求结束前就能看到东西。
+type InflightReq struct {
+	ID         string
+	Model      string
+	Path       string
+	UpstreamID string
+	StartedAt  time.Time
+	Stream     bool
+	bytes      atomic.Int64
+}
+
+// InflightView 是进行中请求的只读快照。
+type InflightView struct {
+	ID         string    `json:"id"`
+	Model      string    `json:"model"`
+	Path       string    `json:"path"`
+	UpstreamID string    `json:"upstream_id"`
+	Stream     bool      `json:"stream"`
+	StartedAt  time.Time `json:"started_at"`
+	ElapsedMS  int64     `json:"elapsed_ms"`
+	Bytes      int64     `json:"bytes"`
+}
+
 // Router 是调度核心。
 type Router struct {
 	st     *store.Store
@@ -113,7 +136,10 @@ type Router struct {
 	logMu  sync.Mutex
 	recent []Recent
 
-	reqTotal atomic.Int64
+	flight   map[string]*InflightReq // 进行中的请求
+	seq      atomic.Uint64
+	reqTotal atomic.Int64 // 已开始
+	reqDone  atomic.Int64 // 已完成
 }
 
 // New 创建调度器。
@@ -125,7 +151,83 @@ func New(st *store.Store) *Router {
 		states: map[string]*State{},
 		pools:  map[string]*pool{},
 		recent: make([]Recent, 0, 256),
+		flight: map[string]*InflightReq{},
 	}
+}
+
+// Begin 登记一条进行中的请求，返回的句柄必须在请求结束时交给 End。
+func (r *Router) Begin(model, path string) *InflightReq {
+	ir := &InflightReq{
+		ID:        fmt.Sprintf("r%d", r.seq.Add(1)),
+		Model:     model,
+		Path:      path,
+		StartedAt: time.Now(),
+	}
+	r.reqTotal.Add(1)
+	r.mu.Lock()
+	r.flight[ir.ID] = ir
+	r.mu.Unlock()
+	return ir
+}
+
+// SetUpstream 记录这条请求最终落到了哪个上游。
+func (r *Router) SetUpstream(ir *InflightReq, upstreamID string) {
+	if ir == nil {
+		return
+	}
+	r.mu.Lock()
+	ir.UpstreamID = upstreamID
+	r.mu.Unlock()
+}
+
+// AddBytes 累计已回写给客户端的字节数，走原子操作，不做加锁。
+func (r *Router) AddBytes(ir *InflightReq, n int64) {
+	if ir == nil || n <= 0 {
+		return
+	}
+	ir.bytes.Add(n)
+}
+
+// SetStream 标记这条请求是否为流式响应。
+func (r *Router) SetStream(ir *InflightReq, stream bool) {
+	if ir == nil {
+		return
+	}
+	r.mu.Lock()
+	ir.Stream = stream
+	r.mu.Unlock()
+}
+
+// End 结束登记。记录 Recent 由调用方负责。
+func (r *Router) End(ir *InflightReq) {
+	if ir == nil {
+		return
+	}
+	r.mu.Lock()
+	delete(r.flight, ir.ID)
+	r.mu.Unlock()
+}
+
+// Inflight 返回进行中请求的快照，最新的在前。
+func (r *Router) Inflight() []InflightView {
+	now := time.Now()
+	r.mu.RLock()
+	out := make([]InflightView, 0, len(r.flight))
+	for _, ir := range r.flight {
+		out = append(out, InflightView{
+			ID:         ir.ID,
+			Model:      ir.Model,
+			Path:       ir.Path,
+			UpstreamID: ir.UpstreamID,
+			Stream:     ir.Stream,
+			StartedAt:  ir.StartedAt,
+			ElapsedMS:  now.Sub(ir.StartedAt).Milliseconds(),
+			Bytes:      ir.bytes.Load(),
+		})
+	}
+	r.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
+	return out
 }
 
 // Start 启动探活循环。
@@ -352,9 +454,9 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 	return cands[0].u, cands[0].p.release, nil
 }
 
-// Record 记录一次请求。是否记录与保留条数由配置里的 recent 段决定。
+// Record 记录一次已完成请求。是否记录与保留条数由配置里的 recent 段决定。
 func (r *Router) Record(rec Recent) {
-	r.reqTotal.Add(1)
+	r.reqDone.Add(1)
 	rc := r.st.Snapshot().Recent
 	if !rc.Enabled {
 		return
@@ -371,9 +473,9 @@ func (r *Router) Record(rec Recent) {
 	}
 }
 
-// Metrics 返回统计计数。
-func (r *Router) Metrics() (total int64, uptime time.Duration) {
-	return r.reqTotal.Load(), time.Since(r.start)
+// Metrics 返回统计计数：已开始数、已完成数、运行时长。
+func (r *Router) Metrics() (started, done int64, uptime time.Duration) {
+	return r.reqTotal.Load(), r.reqDone.Load(), time.Since(r.start)
 }
 
 // Status 生成给前端用的完整快照。
@@ -381,11 +483,13 @@ type Status struct {
 	Version       string         `json:"version"`
 	Listen        string         `json:"listen"`
 	UptimeSec     int64          `json:"uptime_sec"`
-	Requests      int64          `json:"requests_total"`
+	Requests      int64          `json:"requests_total"` // 已开始
+	RequestsDone  int64          `json:"requests_done"`  // 已完成
 	RecentEnabled bool           `json:"recent_enabled"`
 	RecentLimit   int            `json:"recent_limit"`
 	Upstreams     []UpstreamView `json:"upstreams"`
 	Models        []ModelView    `json:"models"`
+	Inflight      []InflightView `json:"inflight"`
 	Recent        []Recent       `json:"recent"`
 }
 
@@ -441,16 +545,18 @@ func (r *Router) Snapshot(version string) Status {
 	}
 
 	limit := cfg.Recent.Limit
-	total, uptime := r.Metrics()
+	started, done, uptime := r.Metrics()
 	return Status{
 		Version:       version,
 		Listen:        cfg.Listen,
 		UptimeSec:     int64(uptime.Seconds()),
-		Requests:      total,
+		Requests:      started,
+		RequestsDone:  done,
 		RecentEnabled: cfg.Recent.Enabled,
 		RecentLimit:   limit,
 		Upstreams:     views,
 		Models:        models,
+		Inflight:      r.Inflight(),
 		Recent:        recent,
 	}
 }

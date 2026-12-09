@@ -122,6 +122,17 @@
     <div class="hint" id="cfghint"></div>
   </section>
 
+  <section id="flightSec" class="hidden">
+    <h2><span>进行中</span><span id="flightinfo" style="text-transform:none;font-weight:400"></span></h2>
+    <table>
+      <thead><tr>
+        <th>模型</th><th>上游</th><th>路径</th><th class="num">已运行</th><th class="num">已回写</th>
+      </tr></thead>
+      <tbody id="flight"></tbody>
+    </table>
+    <div class="hint">请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。</div>
+  </section>
+
   <section id="recentSec">
     <h2><span>最近请求</span><span id="recentinfo" style="text-transform:none;font-weight:400"></span></h2>
     <table>
@@ -197,6 +208,22 @@ function render(st) {
 
   $('q').textContent = (st.models || []).length
     ? `${st.models.length} 个模型，总槽位 ${st.models.reduce((a, m) => a + m.concurrency, 0)}` : '';
+
+  // 进行中：不受「最近请求」开关影响，请求还在跑就先显示在这里
+  const fl = st.inflight || [];
+  if (fl.length) {
+    $('flightSec').classList.remove('hidden');
+    $('flightinfo').textContent = fl.length + ' 条进行中';
+    $('flight').innerHTML = fl.map(r => `<tr>
+      <td><b>${esc(r.model)}</b></td>
+      <td>${esc(r.upstream_id || '-')}</td>
+      <td class="mono">${esc(r.path)}${r.stream ? ' <span class="tag">SSE</span>' : ''}</td>
+      <td class="num">${(r.elapsed_ms / 1000).toFixed(1)}s</td>
+      <td class="num">${r.bytes || 0}</td></tr>`).join('');
+  } else {
+    $('flightSec').classList.add('hidden');
+    $('flight').innerHTML = '';
+  }
 
   // 最近请求面板：配置关闭时整个区块隐藏，且不再渲染表格
   const sec = $('recentSec');
