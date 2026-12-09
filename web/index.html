@@ -307,13 +307,13 @@
     <div class="tw">
       <table>
         <thead><tr>
-          <th>状态</th><th>ID / 名称</th><th>地址</th><th class="num">默认槽位</th>
-          <th>占用</th><th>模型（在飞/额度）</th><th class="num">探活</th><th></th>
+          <th>状态</th><th>ID / 名称</th><th>地址</th><th class="num">默认并发</th>
+          <th>占用</th><th>模型（在飞/并发）</th><th class="num">探活</th><th></th>
         </tr></thead>
         <tbody id="ups"></tbody>
       </table>
     </div>
-    <div class="hint">并发额度按（实例 × 模型）计算：一台实例可以同时加载多个模型，各自并行度不同。新建或编辑上游时先获取模型列表，再逐个填并发度；未列出的模型用默认槽位。改动立即写回配置文件并生效，不影响正在进行的请求。</div>
+    <div class="hint">并发数按（实例 × 模型）计算：一台实例可以同时加载多个模型，各自的并发数可以不同。新建或编辑上游时先获取模型，再逐个填并发数；没单独填的用默认并发。改动立即写回配置文件并生效，不影响正在进行的请求。</div>
   </section>
 
   <section>
@@ -322,12 +322,12 @@
       <table>
         <colgroup><col style="width:280px" /><col style="width:130px" /><col style="width:100px" /><col /></colgroup>
         <thead><tr>
-          <th>模型</th><th class="num">并发额度</th><th class="num">在飞</th><th>分布</th>
+          <th>模型</th><th class="num">并发数</th><th class="num">在飞</th><th>分布</th>
         </tr></thead>
         <tbody id="models"></tbody>
       </table>
     </div>
-    <div class="hint">并发额度 = 各实例上该模型额度之和（同一实例里不同模型可以不同）。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
+    <div class="hint">并发数 = 各实例上该模型的并发之和（同一实例里不同模型可以不同）。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
   </section>
 
   <div class="panels">
@@ -339,7 +339,7 @@
         <div><button onclick="saveCore()">保存调度参数</button></div>
       </div>
       <div class="stat" id="cfghint"></div>
-      <div class="hint">槽位全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。</div>
+      <div class="hint">并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。</div>
     </section>
 
     <section>
@@ -410,7 +410,7 @@
       <div><label>名称</label><input id="m_name" placeholder="实例 A" /></div>
       <div class="wide"><label>Base URL</label><input id="m_url" placeholder="http://192.168.1.10:8000/v1" /></div>
       <div><label>API Key</label><input id="m_key" placeholder="可留空" /></div>
-      <div><label>默认槽位（未列出的模型用它）</label><input id="m_slots" type="number" min="1" value="1" /></div>
+      <div><label>默认并发（没单独配置的模型用它）</label><input id="m_concurrency" type="number" min="1" value="1" /></div>
     </div>
     <div class="mbar">
       <button class="ghost" onclick="fetchModels()">获取模型</button>
@@ -514,9 +514,9 @@ function render(st) {
   $('kUps').textContent = `${online} / ${ups.length}`;
   $('kUpsSub').textContent = !ups.length ? '还没有配置上游'
     : disabled ? `${disabled} 台停用` : '全部启用';
-  const slots = models.reduce((a, m) => a + m.concurrency, 0);
+  const totalConc = models.reduce((a, m) => a + m.concurrency, 0);
   $('kModels').textContent = models.length;
-  $('kModelsSub').textContent = models.length ? `总槽位 ${slots}` : '暂无可用模型';
+  $('kModelsSub').textContent = models.length ? `总并发 ${totalConc}` : '暂无可用模型';
   $('kFlight').textContent = flightList.length;
   $('kFlightSub').textContent = `累计开始 ${st.requests_total}`;
   $('kRecent').textContent = st.recent_enabled ? recentList.length : '—';
@@ -527,24 +527,24 @@ function render(st) {
   lastUp = new Map(ups.map(u => [u.id, u]));
   $('ups').innerHTML = ups.map(u => {
     const state = !u.enabled ? ['idle', '停用'] : (u.healthy ? ['ok', '在线'] : ['bad', '离线']);
-    const slotsOf = m => (u.model_slots && u.model_slots[m]) || u.slots || 1;
+    const concOf = m => (u.model_concurrency && u.model_concurrency[m]) || u.concurrency || 1;
     const inflightOf = m => (u.inflight || {})[m] || 0;
-    const totalCap = (u.models || []).reduce((a, m) => a + slotsOf(m), 0);
+    const totalCap = (u.models || []).reduce((a, m) => a + concOf(m), 0);
     const inflight = Object.values(u.inflight || {}).reduce((a, b) => a + b, 0);
     const pct = Math.min(100, totalCap ? inflight / totalCap * 100 : 0);
 
     const chips = (u.models || []).map(m => {
-      const cap = slotsOf(m), n = inflightOf(m);
-      return `<span class="chip-model" title="在飞 ${n} / 额度 ${cap}">
+      const cap = concOf(m), n = inflightOf(m);
+      return `<span class="chip-model" title="在飞 ${n} / 并发 ${cap}">
         <span class="nm">${esc(m)}</span>
         <span class="rt${n >= cap ? ' hot' : ''}">${n}/${cap}</span>
         <span class="bar mini"><i class="${n >= cap ? 'full' : ''}" style="width:${Math.min(100, cap ? n / cap * 100 : 0)}%"></i></span>
       </span>`;
     }).join('');
-    // 配置过、但这台实例当前不再提供的模型：保留额度，标为失联，不参与聚合
+    // 配置过、但这台实例当前不再提供的模型：保留并发设置，标为失联，不参与聚合
     const lost = (u.lost_models || []).map(m =>
-      `<span class="chip-model lost" title="该模型在这台实例上已不可用，额度设置保留；恢复后自动沿用">
-        <span class="nm">${esc(m)}</span><span class="rt">失联 · 额度 ${slotsOf(m)}</span></span>`
+      `<span class="chip-model lost" title="该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用">
+        <span class="nm">${esc(m)}</span><span class="rt">失联 · 并发 ${concOf(m)}</span></span>`
     ).join('');
     const modelCell = (chips + lost) || '<span class="empty" style="padding:0">无</span>';
     const latency = u.enabled
@@ -555,8 +555,8 @@ function render(st) {
       <td><span class="state ${state[0]}"><span class="dot ${state[0]}"></span>${state[1]}</span></td>
       <td><b>${esc(u.id)}</b><br><span class="tag">${esc(u.name)}</span></td>
       <td class="mono">${esc(u.base_url)}</td>
-      <td class="num">${u.slots}</td>
-      <td><div class="bar" title="在飞 ${inflight} / 总额度 ${totalCap}"><i class="${inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
+      <td class="num">${u.concurrency}</td>
+      <td><div class="bar" title="在飞 ${inflight} / 总并发 ${totalCap}"><i class="${inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
       <td>${modelCell}</td>
       <td class="num">${latency}</td>
       <td><div class="btnrow">
@@ -569,11 +569,11 @@ function render(st) {
   // ---- 聚合模型 ----
   $('models').innerHTML = models.map(m => {
     const dist = m.routes.map(r => {
-      const pct = r.slots ? Math.min(100, r.inflight / r.slots * 100) : 0;
-      return `<span class="chip-model" title="${r.inflight}/${r.slots}">
+      const pct = r.concurrency ? Math.min(100, r.inflight / r.concurrency * 100) : 0;
+      return `<span class="chip-model" title="${r.inflight}/${r.concurrency}">
         <span class="nm">${esc(r.upstream_id)}</span>
-        <span class="rt${r.inflight >= r.slots ? ' hot' : ''}">${r.inflight}/${r.slots}</span>
-        <span class="bar mini"><i class="${r.inflight >= r.slots ? 'full' : ''}" style="width:${pct}%"></i></span>
+        <span class="rt${r.inflight >= r.concurrency ? ' hot' : ''}">${r.inflight}/${r.concurrency}</span>
+        <span class="bar mini"><i class="${r.inflight >= r.concurrency ? 'full' : ''}" style="width:${pct}%"></i></span>
       </span>`;
     }).join('');
     return `<tr>
@@ -584,7 +584,7 @@ function render(st) {
   }).join('') || `<tr><td colspan="4" class="empty">没有可用模型，检查上游是否加载了模型</td></tr>`;
 
   $('q').textContent = models.length
-    ? `${models.length} 个模型 · 总槽位 ${slots}` : '';
+    ? `${models.length} 个模型 · 总并发 ${totalConc}` : '';
 
   // ---- 进行中：不受「最近请求」开关影响 ----
   if (flightList.length) {
@@ -715,7 +715,7 @@ async function saveRecent() {
 // ---------- 新建 / 编辑上游 ----------
 
 let lastUp = new Map();   // id -> 上游快照
-let upRows = [];          // 弹层里的模型行 {model, slots, lost}
+let upRows = [];          // 弹层里的模型行 {model, concurrency, lost}
 let upEditing = null;     // 正在编辑的上游 id，新建时为 null
 
 function openUp(id) {
@@ -729,14 +729,14 @@ function openUp(id) {
   $('m_url').value = u ? u.base_url : '';
   $('m_key').value = '';
   $('m_key').placeholder = (u && u.api_key) ? '已配置，留空则不修改' : '可留空';
-  $('m_slots').value = u ? u.slots : 1;
+  $('m_concurrency').value = u ? u.concurrency : 1;
   $('m_enabled').value = u ? (u.enabled ? '1' : '0') : '1';
   $('mhint').textContent = '';
   upRows = [];
   if (u) {
-    const caps = u.model_slots || {};
-    upRows = (u.models || []).map(m => ({model: m, slots: caps[m] || u.slots, lost: false}))
-      .concat((u.lost_models || []).map(m => ({model: m, slots: caps[m] || u.slots, lost: true})));
+    const caps = u.model_concurrency || {};
+    upRows = (u.models || []).map(m => ({model: m, concurrency: caps[m] || u.concurrency, lost: false}))
+      .concat((u.lost_models || []).map(m => ({model: m, concurrency: caps[m] || u.concurrency, lost: true})));
   }
   renderRows();
   $('modal').classList.remove('hidden');
@@ -762,10 +762,10 @@ async function fetchModels() {
     const d = await r.json();
     if (!r.ok) { $('mhint').textContent = '获取失败：' + (d.error?.message || r.status); return; }
     const models = d.models || [];
-    const known = new Map(upRows.map(x => [x.model, x.slots]));
-    const def = parseInt($('m_slots').value || '1', 10) || 1;
+    const known = new Map(upRows.map(x => [x.model, x.concurrency]));
+    const def = parseInt($('m_concurrency').value || '1', 10) || 1;
     const keptLost = upRows.filter(x => x.lost);
-    upRows = models.map(m => ({model: m, slots: known.get(m) ?? def, lost: false}));
+    upRows = models.map(m => ({model: m, concurrency: known.get(m) ?? def, lost: false}));
     // 之前配置过、这次没返回的模型保留下来，标成失联
     keptLost.forEach(x => { if (!upRows.some(y => y.model === x.model)) upRows.push(x); });
     $('mhint').textContent = `获取到 ${models.length} 个模型` + (keptLost.length ? `，另有 ${keptLost.length} 个失联` : '');
@@ -777,15 +777,15 @@ async function fetchModels() {
 
 function renderRows() {
   if (!upRows.length) {
-    $('mlist').innerHTML = '<div class="empty">还没有模型。先填地址，点「获取模型」，再逐个填并发度。</div>';
+    $('mlist').innerHTML = '<div class="empty">还没有模型。先填地址，点「获取模型」，再逐个填并发数。</div>';
     return;
   }
   $('mlist').innerHTML = `<table>
-    <thead><tr><th>模型</th><th>并发度</th><th>状态</th><th></th></tr></thead>
+    <thead><tr><th>模型</th><th>并发数</th><th>状态</th><th></th></tr></thead>
     <tbody>${upRows.map((r, i) => `<tr>
       <td class="mono">${esc(r.model)}</td>
-      <td><input type="number" min="1" max="64" value="${r.slots}"
-           oninput="upRows[${i}].slots = Math.max(1, Math.min(64, parseInt(this.value || '1', 10) || 1))" /></td>
+      <td><input type="number" min="1" max="64" value="${r.concurrency}"
+           oninput="upRows[${i}].concurrency = Math.max(1, Math.min(64, parseInt(this.value || '1', 10) || 1))" /></td>
       <td>${r.lost
         ? '<span class="state bad"><span class="dot bad"></span>失联</span>'
         : '<span class="state ok"><span class="dot ok"></span>在线</span>'}</td>
@@ -804,19 +804,19 @@ async function saveUp() {
   const prev = upEditing ? lastUp.get(upEditing) : null;
   // 编辑时不回显密钥：留空表示沿用原来的
   const key = $('m_key').value.trim() || (prev ? (prev.api_key || '') : '');
-  const slots = parseInt($('m_slots').value || '1', 10) || 1;
+  const conc = parseInt($('m_concurrency').value || '1', 10) || 1;
 
   const body = {
     id, name: $('m_name').value.trim() || id, base_url: url, api_key: key,
-    slots, enabled: $('m_enabled').value === '1'
+    concurrency: conc, enabled: $('m_enabled').value === '1'
   };
   if (upRows.length) {
     const ms = {};
-    upRows.forEach(r => { if (r.slots >= 1) ms[r.model] = r.slots; });
-    body.model_slots = ms;
-  } else if (prev && prev.model_slots) {
+    upRows.forEach(r => { if (r.concurrency >= 1) ms[r.model] = r.concurrency; });
+    body.model_concurrency = ms;
+  } else if (prev && prev.model_concurrency) {
     // 没点「获取模型」也没删空：保留原有按模型配置
-    body.model_slots = prev.model_slots;
+    body.model_concurrency = prev.model_concurrency;
   }
 
   const r = await fetch('/api/upstreams', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});

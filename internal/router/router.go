@@ -1,4 +1,4 @@
-// Package router 负责上游探活、模型聚合与并发槽位调度。
+// Package router 负责上游探活、模型聚合与并发调度。
 package router
 
 import (
@@ -19,8 +19,8 @@ import (
 // ErrNoUpstream 表示没有任何上游提供该模型。
 var ErrNoUpstream = errors.New("没有可用上游提供该模型")
 
-// ErrBusy 表示所有候选上游的槽位在等待窗口内都没有空出。
-var ErrBusy = errors.New("槽位已满，排队超时")
+// ErrBusy 表示所有候选上游的并发在等待窗口内都没有空出。
+var ErrBusy = errors.New("并发已满，排队超时")
 
 // maxModelsBody 是探活响应体的读取上界，防止异常上游把内存打满。
 const maxModelsBody = 8 << 20
@@ -40,19 +40,19 @@ type State struct {
 type Route struct {
 	UpstreamID   string `json:"upstream_id"`
 	UpstreamName string `json:"upstream_name"`
-	Slots        int    `json:"slots"`
+	Concurrency  int    `json:"concurrency"`
 	Inflight     int    `json:"inflight"`
 }
 
 // ModelView 是聚合后的模型条目。
 type ModelView struct {
 	ID          string  `json:"id"`
-	Concurrency int     `json:"concurrency"` // 所有上游槽位之和
+	Concurrency int     `json:"concurrency"` // 所有上游并发之和
 	Inflight    int     `json:"inflight"`
 	Routes      []Route `json:"routes"`
 }
 
-// pool 是一个 (上游, 模型) 的槽位池。
+// pool 是一个 (上游, 模型) 的并发池。
 // 额度可以在运行中调整：扩容立即生效，缩容后在飞请求自然排空，不打断已有请求。
 type pool struct {
 	max      atomic.Int32
@@ -60,7 +60,7 @@ type pool struct {
 	waiting  atomic.Int32
 
 	mu   sync.Mutex
-	wake chan struct{} // 槽位空出时关闭并替换，用于广播唤醒排队者
+	wake chan struct{} // 并发空出时关闭并替换，用于广播唤醒排队者
 }
 
 func newPool(cap int) *pool {
@@ -310,7 +310,7 @@ func (r *Router) ProbeAll(ctx context.Context) {
 // probeConcurrency 是并行探活的最大并发数。
 const probeConcurrency = 8
 
-// Probe 对单个上游探活，并同步槽位容量。
+// Probe 对单个上游探活，并同步并发容量。
 func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -341,20 +341,20 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 	s.LatencyMS = latency.Milliseconds()
 	s.LastError = ""
 
-	// 槽位容量跟随配置与模型集合变化重建；额度按 (实例, 模型) 取，
+	// 并发容量跟随配置与模型集合变化重建；额度按 (实例, 模型) 取，
 	// 同一实例上不同模型的并行度可以不同。已有池就地调整额度，不打断在飞请求。
 	want := map[string]bool{}
 	for _, m := range models {
 		want[m] = true
 		key := u.ID + "\x00" + m
-		c := u.SlotsFor(m)
+		c := u.ConcurrencyFor(m)
 		if p, ok := r.pools[key]; ok {
 			p.setCap(c)
 		} else {
 			r.pools[key] = newPool(c)
 		}
 	}
-	// 清理已不存在的模型；但曾经配置过额度的模型即使暂时失联也保留槽位池，
+	// 清理已不存在的模型；但曾经配置过额度的模型即使暂时失联也保留并发池，
 	// 恢复后直接沿用，不用重新配置。
 	prefix := u.ID + "\x00"
 	for key := range r.pools {
@@ -365,7 +365,7 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 		if want[m] {
 			continue
 		}
-		if _, configured := u.ModelSlots[m]; !configured {
+		if _, configured := u.ModelConcurrency[m]; !configured {
 			delete(r.pools, key)
 		}
 	}
@@ -436,13 +436,13 @@ func (r *Router) Models() []ModelView {
 			if p, ok := r.pools[u.ID+"\x00"+m]; ok {
 				inflight = int(p.inflight.Load())
 			}
-			slots := u.SlotsFor(m)
-			mv.Concurrency += slots
+			conc := u.ConcurrencyFor(m)
+			mv.Concurrency += conc
 			mv.Inflight += inflight
 			mv.Routes = append(mv.Routes, Route{
 				UpstreamID:   u.ID,
 				UpstreamName: u.Name,
-				Slots:        slots,
+				Concurrency:  conc,
 				Inflight:     inflight,
 			})
 		}
@@ -466,7 +466,7 @@ func (r *Router) HasModel(model string) bool {
 	return false
 }
 
-// Acquire 为一次请求选定上游并占用一个槽位。返回的 release 必须调用。
+// Acquire 为一次请求选定上游并占用一个并发。返回的 release 必须调用。
 func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, func(), error) {
 	type cand struct {
 		u *store.Upstream
@@ -521,7 +521,7 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 		}
 		return cands[0].u, cands[0].p.release, nil
 	}
-	// 多个上游时不能只等第一个池的唤醒：其他上游释放槽位不会通知到这里，
+	// 多个上游时不能只等第一个池的唤醒：其他上游释放并发不会通知到这里，
 	// 会出现「明明有别的上游空着，却一直等到排队超时」。改为轮流试每一个。
 	tick := time.NewTicker(queuePollInterval)
 	defer tick.Stop()
@@ -561,7 +561,7 @@ func (r *Router) Record(rec Recent) {
 	}
 }
 
-// DropUpstream 清掉某个上游的运行态与槽位池。删除上游时调用，
+// DropUpstream 清掉某个上游的运行态与并发池。删除上游时调用，
 // 否则这些状态会随配置里已不存在的 ID 一直留在内存里。
 func (r *Router) DropUpstream(id string) {
 	r.mu.Lock()
@@ -622,12 +622,12 @@ func (r *Router) Snapshot(version string) Status {
 			v.Latency = s.LatencyMS
 		}
 		// 配置过额度、但这台实例当前不再提供的模型：保留设置，标记失联。
-		if len(u.ModelSlots) > 0 {
+		if len(u.ModelConcurrency) > 0 {
 			live := make(map[string]bool, len(v.Models))
 			for _, m := range v.Models {
 				live[m] = true
 			}
-			for m := range u.ModelSlots {
+			for m := range u.ModelConcurrency {
 				if !live[m] {
 					v.Lost = append(v.Lost, m)
 				}

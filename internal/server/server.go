@@ -53,7 +53,7 @@ func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string
 				MaxIdleConns:        64,
 				MaxIdleConnsPerHost: 16,
 				DisableCompression:  true,
-				// 上游连上了却一直不回响应头时，别让这个请求永久占着槽位。
+				// 上游连上了却一直不回响应头时，别让这个请求永久占着并发。
 				// 模型首包一般几十秒，5 分钟对正常请求足够宽松。
 				ResponseHeaderTimeout: 5 * time.Minute,
 			},
@@ -188,8 +188,8 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		code, kind, msg := http.StatusServiceUnavailable, "no_upstream", err.Error()
 		if err == router.ErrBusy {
-			code, kind = http.StatusTooManyRequests, "slots_exhausted"
-			msg = fmt.Sprintf("模型 %s 的所有槽位在 %s 内未空出", model, queue)
+			code, kind = http.StatusTooManyRequests, "concurrency_exhausted"
+			msg = fmt.Sprintf("模型 %s 的所有并发在 %s 内未空出", model, queue)
 		}
 		s.record(start, router.Recent{
 			At: start, Model: model, Path: r.URL.Path, Status: code, QueueMS: queueMS,
@@ -628,17 +628,17 @@ func (s *Server) handleListUpstreams(w http.ResponseWriter, r *http.Request) {
 
 // handlePutUpstream 新建或修改一只上游。修改时只覆盖请求里带了的字段：
 // 少传的字段不该被零值悄悄改掉——少传 enabled 会把实例停用，
-// 少传 model_slots 会把按模型配好的并发清空，都属于难排查的坑。
+// 少传 model_concurrency 会把按模型配好的并发清空，都属于难排查的坑。
 func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		ID         string          `json:"id"`
-		Name       *string         `json:"name"`
-		BaseURL    *string         `json:"base_url"`
-		APIKey     *string         `json:"api_key"`
-		Slots      *int            `json:"slots"`
-		ModelSlots *map[string]int `json:"model_slots"`
-		TimeoutSec *int            `json:"timeout_sec"`
-		Enabled    *bool           `json:"enabled"`
+		ID               string          `json:"id"`
+		Name             *string         `json:"name"`
+		BaseURL          *string         `json:"base_url"`
+		APIKey           *string         `json:"api_key"`
+		Concurrency      *int            `json:"concurrency"`
+		ModelConcurrency *map[string]int `json:"model_concurrency"`
+		TimeoutSec       *int            `json:"timeout_sec"`
+		Enabled          *bool           `json:"enabled"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
@@ -649,10 +649,10 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_id", "id 不能为空")
 		return
 	}
-	// store 会把 slots<1 兜成 1（为了容错手写配置），接口层不能这样：
+	// store 会把 Concurrency<1 兜成 1（为了容错手写配置），接口层不能这样：
 	// 用户填 0 就该报错，而不是悄悄变成 1。
-	if in.Slots != nil && (*in.Slots < 1 || *in.Slots > 64) {
-		writeErr(w, http.StatusBadRequest, "invalid_slots", fmt.Sprintf("slots 必须在 1..64 之间，当前 %d", *in.Slots))
+	if in.Concurrency != nil && (*in.Concurrency < 1 || *in.Concurrency > 64) {
+		writeErr(w, http.StatusBadRequest, "invalid_concurrency", fmt.Sprintf("并发数必须在 1..64 之间，当前 %d", *in.Concurrency))
 		return
 	}
 
@@ -671,11 +671,11 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 	if in.APIKey != nil && strings.TrimSpace(*in.APIKey) != "" {
 		u.APIKey = *in.APIKey
 	}
-	if in.Slots != nil {
-		u.Slots = *in.Slots
+	if in.Concurrency != nil {
+		u.Concurrency = *in.Concurrency
 	}
-	if in.ModelSlots != nil {
-		u.ModelSlots = *in.ModelSlots
+	if in.ModelConcurrency != nil {
+		u.ModelConcurrency = *in.ModelConcurrency
 	}
 	if in.TimeoutSec != nil {
 		u.TimeoutSec = *in.TimeoutSec
@@ -700,7 +700,7 @@ func (s *Server) handleDeleteUpstream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "delete_failed", err.Error())
 		return
 	}
-	s.rt.DropUpstream(id) // 顺手清运行态与槽位池，别留在内存里
+	s.rt.DropUpstream(id) // 顺手清运行态与并发池，别留在内存里
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 

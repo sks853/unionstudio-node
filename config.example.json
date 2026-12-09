@@ -18,7 +18,7 @@
       "name": "实例 A",
       "base_url": "http://192.168.1.10:8000/v1",
       "api_key": "",
-      "slots": 1,
+      "concurrency": 1,
       "timeout_sec": 0,
       "enabled": true
     },
@@ -27,7 +27,7 @@
       "name": "实例 B",
       "base_url": "http://192.168.1.11:8000/v1",
       "api_key": "",
-      "slots": 1,
+      "concurrency": 1,
       "timeout_sec": 0,
       "enabled": false
     }

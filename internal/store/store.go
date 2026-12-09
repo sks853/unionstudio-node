@@ -26,28 +26,28 @@ import (
 
 // Upstream 是一台上游推理实例，任何提供 OpenAI 兼容接口的服务都可以接入。
 type Upstream struct {
-	ID         string         `json:"id"`
-	Name       string         `json:"name"`
-	BaseURL    string         `json:"base_url"`
-	APIKey     string         `json:"api_key"`
-	Slots      int            `json:"slots"`                 // 该实例的默认并发额度，未单独配置的模型都用它
-	ModelSlots map[string]int `json:"model_slots,omitempty"` // 按模型覆盖默认并发额度，例如 {"模型A":1,"模型B":3}
-	TimeoutSec int            `json:"timeout_sec"`           // 单个请求的读超时，0 表示不限
-	Enabled    bool           `json:"enabled"`
+	ID               string         `json:"id"`
+	Name             string         `json:"name"`
+	BaseURL          string         `json:"base_url"`
+	APIKey           string         `json:"api_key"`
+	Concurrency      int            `json:"concurrency"`                 // 该实例的默认并发额度，未单独配置的模型都用它
+	ModelConcurrency map[string]int `json:"model_concurrency,omitempty"` // 按模型覆盖默认并发额度，例如 {"模型A":1,"模型B":3}
+	TimeoutSec       int            `json:"timeout_sec"`                 // 单个请求的读超时，0 表示不限
+	Enabled          bool           `json:"enabled"`
 }
 
-// SlotsFor 返回某个模型在这台实例上的并发额度。
+// ConcurrencyFor 返回某个模型在这台实例上的并发额度。
 // 一台实例可能同时加载多个模型，各自的并行度并不相同，
 // 因此额度按 (实例, 模型) 计算，未单独配置时回落到默认值。
-func (u *Upstream) SlotsFor(model string) int {
+func (u *Upstream) ConcurrencyFor(model string) int {
 	if u == nil {
 		return 1
 	}
-	if v, ok := u.ModelSlots[model]; ok && v > 0 {
+	if v, ok := u.ModelConcurrency[model]; ok && v > 0 {
 		return v
 	}
-	if u.Slots > 0 {
-		return u.Slots
+	if u.Concurrency > 0 {
+		return u.Concurrency
 	}
 	return 1
 }
@@ -81,7 +81,7 @@ type RecentConfig struct {
 // Config 是落盘的完整配置。
 type Config struct {
 	Listen           string       `json:"listen"`
-	QueueTimeoutSec  int          `json:"queue_timeout_sec"`  // 槽位全满时最多排队多久
+	QueueTimeoutSec  int          `json:"queue_timeout_sec"`  // 并发全满时最多排队多久
 	ProbeIntervalSec int          `json:"probe_interval_sec"` // 探活间隔
 	Log              LogConfig    `json:"log"`
 	Recent           RecentConfig `json:"recent"`
@@ -212,15 +212,15 @@ func validateUpstream(u *Upstream) error {
 	if err != nil || parsed.Host == "" {
 		return fmt.Errorf("base_url 无法解析: %q", u.BaseURL)
 	}
-	if u.Slots < 1 || u.Slots > 64 {
-		return fmt.Errorf("slots 必须在 1..64 之间，当前 %d", u.Slots)
+	if u.Concurrency < 1 || u.Concurrency > 64 {
+		return fmt.Errorf("并发数必须在 1..64 之间，当前 %d", u.Concurrency)
 	}
-	for m, v := range u.ModelSlots {
+	for m, v := range u.ModelConcurrency {
 		if strings.TrimSpace(m) == "" {
-			return errors.New("model_slots 里的模型名不能为空")
+			return errors.New("model_concurrency 里的模型名不能为空")
 		}
 		if v < 1 || v > 64 {
-			return fmt.Errorf("model_slots[%s] 必须在 1..64 之间，当前 %d", m, v)
+			return fmt.Errorf("model_concurrency[%s] 必须在 1..64 之间，当前 %d", m, v)
 		}
 	}
 	if u.TimeoutSec < 0 || u.TimeoutSec > 3600 {
@@ -233,16 +233,16 @@ func normalizeUpstream(u *Upstream) {
 	u.ID = strings.TrimSpace(u.ID)
 	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
 	u.APIKey = strings.TrimSpace(u.APIKey)
-	if u.Slots < 1 {
-		u.Slots = 1
+	if u.Concurrency < 1 {
+		u.Concurrency = 1
 	}
 	// 深拷贝，避免快照与配置共享同一个 map。
-	if u.ModelSlots != nil {
-		cp := make(map[string]int, len(u.ModelSlots))
-		for k, v := range u.ModelSlots {
+	if u.ModelConcurrency != nil {
+		cp := make(map[string]int, len(u.ModelConcurrency))
+		for k, v := range u.ModelConcurrency {
 			cp[k] = v
 		}
-		u.ModelSlots = cp
+		u.ModelConcurrency = cp
 	}
 	if u.Name == "" {
 		u.Name = u.ID
@@ -308,17 +308,17 @@ func (s *Store) Snapshot() *Config {
 // Upstreams 返回上游列表的拷贝。
 func (s *Store) Upstreams() []*Upstream { return s.Snapshot().Upstreams }
 
-// Get 按 id 查找上游，返回深拷贝（含 model_slots 的独立副本），调用方可以随意改。
+// Get 按 id 查找上游，返回深拷贝（含 model_concurrency 的独立副本），调用方可以随意改。
 func (s *Store) Get(id string) (*Upstream, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, u := range s.cfg.Upstreams {
 		if u.ID == id {
 			cp := *u
-			if u.ModelSlots != nil {
-				cp.ModelSlots = make(map[string]int, len(u.ModelSlots))
-				for k, v := range u.ModelSlots {
-					cp.ModelSlots[k] = v
+			if u.ModelConcurrency != nil {
+				cp.ModelConcurrency = make(map[string]int, len(u.ModelConcurrency))
+				for k, v := range u.ModelConcurrency {
+					cp.ModelConcurrency[k] = v
 				}
 			}
 			return &cp, true
@@ -583,18 +583,18 @@ func clone(c *Config) *Config {
 	return &out
 }
 
-// cloneUpstream 深拷贝一个上游，model_slots 不与原对象共享。
+// cloneUpstream 深拷贝一个上游，model_concurrency 不与原对象共享。
 func cloneUpstream(u *Upstream) *Upstream {
 	if u == nil {
 		return nil
 	}
 	cp := *u
-	if u.ModelSlots != nil {
-		ms := make(map[string]int, len(u.ModelSlots))
-		for k, v := range u.ModelSlots {
+	if u.ModelConcurrency != nil {
+		ms := make(map[string]int, len(u.ModelConcurrency))
+		for k, v := range u.ModelConcurrency {
 			ms[k] = v
 		}
-		cp.ModelSlots = ms
+		cp.ModelConcurrency = ms
 	}
 	return &cp
 }
