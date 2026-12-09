@@ -6,154 +6,363 @@
 <title>UnionStudio</title>
 <style>
   :root{
-    --bg:#0f1216; --panel:#161b22; --panel2:#1c232c; --line:#2a323d;
-    --txt:#e6edf3; --dim:#8b98a5; --ok:#3fb950; --warn:#d29922; --err:#f85149;
-    --accent:#4493f8;
+    --bg:#0b0e13; --bg2:#0e131a; --panel:#131a22; --panel2:#18212b; --panel3:#1f2a36;
+    --line:#222c38; --line2:#2e3a49; --line3:#3a4756;
+    --txt:#e8eff7; --dim:#8d9aab; --dim2:#6a7686;
+    --ok:#3ddc84; --warn:#f2b544; --err:#ff6b6b; --accent:#4c8dff; --accent2:#7aa2ff;
+    --radius:10px; --radius-sm:7px;
+    --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);
-       font:13px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}
-  header{display:flex;align-items:baseline;gap:16px;padding:14px 20px;
-         border-bottom:1px solid var(--line);background:var(--panel)}
-  header h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.3px}
-  header .meta{color:var(--dim);font-size:12px}
-  header .meta b{color:var(--txt);font-weight:500}
-  main{padding:16px 20px;display:flex;flex-direction:column;gap:16px}
-  section{background:var(--panel);border:1px solid var(--line);border-radius:8px}
-  section > h2{margin:0;padding:10px 14px;font-size:12px;font-weight:600;
-               color:var(--dim);letter-spacing:.6px;text-transform:uppercase;
-               border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-  table{width:100%;border-collapse:collapse}
-  th,td{padding:8px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
-  th{color:var(--dim);font-weight:500;font-size:12px}
-  tr:last-child td{border-bottom:none}
-  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
-  .ok{background:var(--ok)} .bad{background:var(--err)} .idle{background:#57606a}
-  .tag{display:inline-block;padding:1px 6px;border-radius:4px;background:var(--panel2);
-       color:var(--dim);font-size:11px;margin-right:4px}
-  .bar{position:relative;height:6px;background:var(--panel2);border-radius:3px;min-width:70px}
-  .bar > i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px}
-  .bar > i.full{background:var(--warn)}
-  button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);
-         border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px}
-  button:hover{border-color:var(--accent);color:#fff}
-  button.danger:hover{border-color:var(--err);color:var(--err)}
-  input,select{background:var(--bg);color:var(--txt);border:1px solid var(--line);
-               border-radius:6px;padding:6px 8px;font-size:12px;width:100%}
-  .form{display:grid;grid-template-columns:1fr 1fr 2.2fr 1.2fr .7fr 1.5fr .6fr auto;
-        gap:8px;padding:12px 14px;align-items:end}
-  .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
-  /* 同一行的面板等高，提示文字贴底对齐 */
-  .panels > section{display:flex;flex-direction:column}
-  .panels > section > .hint{margin-top:auto}
-  .panels > section > .stat:last-child{margin-top:auto}
-  .formv{display:grid;grid-template-columns:1fr;gap:10px;padding:12px 14px;align-items:end}
-  .formv label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
-  .formv .hidden{display:none}
-  .stat{color:var(--dim);font-size:11px;padding:0 14px 10px;line-height:1.6}
-  .form label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
-  .empty{padding:14px;color:var(--dim)}
-  .err{color:var(--err)}
-  .warn{color:var(--warn)}
-  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
-  .hint{color:var(--dim);font-size:11px;padding:8px 14px;border-top:1px solid var(--line)}
-  .banner{margin:0 20px;margin-top:16px;padding:9px 12px;border-radius:6px;
-          background:rgba(210,153,34,.12);border:1px solid var(--warn);color:var(--warn);font-size:12px}
   .hidden{display:none !important}
-  .mini{padding:3px 8px;font-size:11px}
-  button.primary{border-color:var(--accent);color:#fff}
-  button.godanger{border-color:var(--err);color:var(--err)}
-  button.godanger:disabled{border-color:var(--line);color:var(--dim);cursor:not-allowed}
-  .rlist{display:flex;flex-direction:column;gap:9px;padding:14px 16px 6px;
-         color:var(--dim);font-size:12px;line-height:1.75}
-  .rlist b{color:var(--txt);font-weight:600}
-  /* 新建 / 编辑上游的弹层 */
-  .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;
-         align-items:flex-start;justify-content:center;padding:56px 20px;z-index:50}
-  .sheet{background:var(--panel);border:1px solid var(--line);border-radius:10px;
-         width:min(760px,100%);max-height:calc(100vh - 112px);display:flex;flex-direction:column}
-  .sheet > h3{margin:0;padding:13px 16px;font-size:14px;font-weight:600;
-              border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
-  .mrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 16px 0}
+  .err{color:var(--err)}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--txt);
+    font:13px/1.55 -apple-system,"Segoe UI Variable","Segoe UI",system-ui,"Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:"";position:fixed;inset:0 0 auto 0;height:320px;pointer-events:none;z-index:0;
+    background:
+      radial-gradient(680px 240px at 12% -8%, rgba(76,141,255,.16), transparent 70%),
+      radial-gradient(560px 220px at 88% -14%, rgba(61,220,132,.10), transparent 70%);
+  }
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#28323f;border-radius:6px;border:2px solid var(--bg)}
+  ::-webkit-scrollbar-thumb:hover{background:#35414f}
+  ::-webkit-scrollbar-track{background:transparent}
+
+  /* ---------- 顶栏 ---------- */
+  header{
+    position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:18px;
+    padding:12px 22px;background:rgba(13,18,24,.86);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;align-items:center;gap:10px;flex-shrink:0}
+  .mark{
+    width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:700;
+    letter-spacing:.5px;color:#fff;background:linear-gradient(135deg,#4c8dff,#3ddc84 130%);
+    box-shadow:0 4px 14px rgba(76,141,255,.35)
+  }
+  .brand h1{margin:0;font-size:14px;font-weight:650;letter-spacing:.2px;line-height:1.2}
+  .brand p{margin:1px 0 0;font-size:10.5px;color:var(--dim2);letter-spacing:.4px}
+
+  .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .chip{
+    display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;
+    background:var(--panel);border:1px solid var(--line);color:var(--dim);font-size:11.5px;white-space:nowrap
+  }
+  .chip b{color:var(--txt);font-weight:550;font-variant-numeric:tabular-nums}
+  .chip b.on{color:var(--ok)}
+  .chip b.off{color:var(--dim2)}
+
+  .topright{margin-left:auto;display:flex;align-items:center;gap:8px;flex-shrink:0}
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:20px;
+    font-size:11.5px;border:1px solid var(--line);background:var(--panel);color:var(--dim);white-space:nowrap
+  }
+  .pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--dim2)}
+  .pill.ok{color:var(--ok);border-color:rgba(61,220,132,.32);background:rgba(61,220,132,.08)}
+  .pill.ok::before{background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,132,.18)}
+  .pill.warn{color:var(--warn);border-color:rgba(242,181,68,.32);background:rgba(242,181,68,.08)}
+  .pill.warn::before{background:var(--warn);animation:blink 1.4s ease-in-out infinite}
+  .pill.bad{color:var(--err);border-color:rgba(255,107,107,.34);background:rgba(255,107,107,.09)}
+  .pill.bad::before{background:var(--err)}
+  @keyframes blink{50%{opacity:.25}}
+
+  /* ---------- 主体 ---------- */
+  main{position:relative;z-index:1;padding:18px 22px 40px;display:flex;flex-direction:column;gap:14px;max-width:1560px;margin:0 auto}
+  .banner{
+    margin:0;padding:10px 14px;border-radius:var(--radius-sm);font-size:12px;line-height:1.6;
+    background:rgba(242,181,68,.09);border:1px solid rgba(242,181,68,.34);color:var(--warn)
+  }
+
+  /* KPI */
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .kpi{
+    background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+    border-radius:var(--radius);padding:12px 14px;display:flex;flex-direction:column;gap:2px;
+    position:relative;overflow:hidden
+  }
+  .kpi::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.10),transparent)}
+  .kpi-k{font-size:11px;color:var(--dim);letter-spacing:.3px}
+  .kpi-v{font-size:22px;font-weight:600;letter-spacing:-.3px;font-variant-numeric:tabular-nums;line-height:1.25}
+  .kpi-s{font-size:11px;color:var(--dim2)}
+  .kpi.accent .kpi-v{color:var(--accent2)}
+
+  section{
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+    display:flex;flex-direction:column;overflow:hidden
+  }
+  section > h2{
+    margin:0;padding:11px 14px;font-size:12.5px;font-weight:600;color:var(--txt);
+    border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;
+    background:linear-gradient(180deg,rgba(255,255,255,.025),transparent)
+  }
+  section > h2 .title{display:flex;align-items:center;gap:8px}
+  section > h2 .count{
+    font-size:10.5px;font-weight:500;color:var(--dim);background:var(--panel2);
+    border:1px solid var(--line);border-radius:20px;padding:1px 8px;letter-spacing:.2px
+  }
+  section > h2 .spacer{margin-left:auto;display:flex;align-items:center;gap:8px;font-weight:400;color:var(--dim);font-size:11.5px}
+  .sub{font-weight:400;color:var(--dim);font-size:11.5px}
+
+  /* 表格 */
+  .tw{overflow:auto}
+  table{width:100%;border-collapse:separate;border-spacing:0}
+  th,td{padding:9px 14px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--line)}
+  th{
+    position:sticky;top:0;z-index:1;background:var(--panel2);color:var(--dim);
+    font-weight:500;font-size:11px;letter-spacing:.3px;white-space:nowrap
+  }
+  tbody tr{transition:background .12s ease}
+  tbody tr:hover{background:rgba(255,255,255,.022)}
+  tbody tr:last-child td{border-bottom:none}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  td.mono,.mono{font-family:var(--mono);font-size:11.5px}
+  .empty{padding:26px 14px;text-align:center;color:var(--dim2);font-size:12px}
+
+  /* 状态 */
+  .state{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;white-space:nowrap}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--dim2);flex-shrink:0}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,132,.16)}
+  .dot.bad{background:var(--err);box-shadow:0 0 0 3px rgba(255,107,107,.14)}
+  .dot.idle{background:#4b5666}
+  .state.ok{color:var(--ok)} .state.bad{color:var(--err)} .state.idle{color:var(--dim2)}
+
+  .tag{
+    display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:6px;
+    background:var(--panel3);color:var(--dim);font-size:10.5px;letter-spacing:.2px
+  }
+  .tag.sse{color:var(--accent2);background:rgba(76,141,255,.12)}
+
+  .chip-model{
+    display:inline-flex;align-items:center;gap:7px;padding:2px 8px 2px 9px;margin:2px 4px 2px 0;
+    border-radius:7px;background:var(--panel2);border:1px solid var(--line);font-size:11px;white-space:nowrap
+  }
+  .chip-model .nm{font-family:var(--mono);font-size:11px;color:var(--txt)}
+  .chip-model .rt{color:var(--dim);font-variant-numeric:tabular-nums;font-size:10.5px}
+  .chip-model .rt.hot{color:var(--warn)}
+  .chip-model.lost{border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.07)}
+  .chip-model.lost .nm{color:#ffb4b4}
+  .chip-model.lost .rt{color:var(--err)}
+
+  .bar{position:relative;height:5px;border-radius:4px;background:var(--panel3);overflow:hidden;min-width:64px}
+  .bar > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:4px;transition:width .3s ease}
+  .bar > i.full{background:linear-gradient(90deg,var(--warn),#ffd479)}
+  .bar.mini{width:34px;min-width:34px;height:4px;display:inline-block;vertical-align:middle}
+
+  .code{
+    display:inline-block;min-width:36px;padding:1px 7px;border-radius:6px;text-align:center;
+    font-family:var(--mono);font-size:11px;font-variant-numeric:tabular-nums
+  }
+  .code.s2{color:var(--ok);background:rgba(61,220,132,.10)}
+  .code.s3{color:var(--accent2);background:rgba(76,141,255,.12)}
+  .code.s4{color:var(--warn);background:rgba(242,181,68,.12)}
+  .code.s5{color:var(--err);background:rgba(255,107,107,.12)}
+
+  /* 按钮 / 控件 */
+  button{
+    display:inline-flex;align-items:center;justify-content:center;gap:6px;
+    background:var(--panel2);color:var(--txt);border:1px solid var(--line2);
+    border-radius:var(--radius-sm);padding:6px 11px;cursor:pointer;font-size:12px;
+    font-family:inherit;transition:border-color .15s,background .15s,color .15s,transform .06s;
+    white-space:nowrap
+  }
+  button:hover{border-color:var(--line3);background:var(--panel3)}
+  button:active{transform:translateY(1px)}
+  button:focus-visible{outline:2px solid rgba(76,141,255,.55);outline-offset:1px}
+  button.primary{background:linear-gradient(180deg,#4c8dff,#3b7ae8);border-color:#3b7ae8;color:#fff}
+  button.primary:hover{background:linear-gradient(180deg,#5b98ff,#427fee)}
+  button.ghost{background:transparent}
+  button.ghost:hover{background:var(--panel2)}
+  button.danger:hover{border-color:rgba(255,107,107,.55);color:var(--err);background:rgba(255,107,107,.08)}
+  button.godanger{border-color:rgba(255,107,107,.5);color:#ff9b9b;background:rgba(255,107,107,.10)}
+  button.godanger:hover:not(:disabled){background:rgba(255,107,107,.18);color:#fff}
+  button:disabled{border-color:var(--line);color:var(--dim2);background:var(--panel2);cursor:not-allowed;opacity:.75}
+  .mini{padding:3px 8px;font-size:11px;border-radius:6px}
+  .btnrow{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
+
+  input,select{
+    background:var(--bg2);color:var(--txt);border:1px solid var(--line2);border-radius:var(--radius-sm);
+    padding:7px 9px;font-size:12px;width:100%;font-family:inherit;transition:border-color .15s,box-shadow .15s
+  }
+  input:hover,select:hover{border-color:var(--line3)}
+  input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(76,141,255,.16)}
+  input:disabled{color:var(--dim2);background:var(--panel2);cursor:not-allowed}
+  label{display:block;color:var(--dim);font-size:11px;margin-bottom:5px;letter-spacing:.2px}
+
+  /* 参数面板 */
+  .panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+  .panels > section{display:flex;flex-direction:column;height:100%}
+  .formv{display:flex;flex-direction:column;gap:11px;padding:14px}
+  .formv .hidden{display:none}
+  .formv > div > button{width:100%;justify-content:center}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+  .stat{color:var(--dim2);font-size:11px;padding:0 14px 12px;line-height:1.7}
+  .hint{
+    color:var(--dim2);font-size:11px;line-height:1.7;padding:10px 14px;
+    border-top:1px solid var(--line);background:rgba(0,0,0,.12);margin-top:auto
+  }
+  .hint b{color:var(--dim);font-weight:500}
+
+  /* 进行中 */
+  #flightSec{border-color:rgba(76,141,255,.28)}
+  #flightSec > h2{background:linear-gradient(180deg,rgba(76,141,255,.10),transparent)}
+  #flightSec > h2 .live{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:blink 1.2s ease-in-out infinite}
+
+  /* 弹层 */
+  .modal{
+    position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;
+    padding:56px 20px;background:rgba(6,9,13,.62);backdrop-filter:blur(3px);
+    animation:fade .16s ease
+  }
+  .modal.hidden{display:none}
+  @keyframes fade{from{opacity:0}to{opacity:1}}
+  .sheet{
+    background:var(--panel);border:1px solid var(--line2);border-radius:12px;
+    width:min(760px,100%);max-height:calc(100vh - 112px);display:flex;flex-direction:column;
+    box-shadow:0 24px 60px rgba(0,0,0,.55);animation:pop .18s cubic-bezier(.2,.8,.3,1)
+  }
+  @keyframes pop{from{opacity:0;transform:translateY(-8px) scale(.99)}to{opacity:1;transform:none}}
+  .sheet > h3{
+    margin:0;padding:14px 16px;font-size:14px;font-weight:600;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;justify-content:space-between;gap:10px
+  }
+  .sheet > h3 .spacer{margin-left:auto;font-weight:400;color:var(--dim);font-size:11.5px}
+  .mrow{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px 16px 0}
   .mrow .wide{grid-column:span 2}
-  .mrow label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
-  .mbar{display:flex;align-items:center;gap:10px;padding:14px 16px 6px;flex-wrap:wrap}
-  .mbar select{width:auto;min-width:76px}
-  .mlist{overflow:auto;padding:0 16px 10px;min-height:60px}
-  .mlist input{width:88px}
-  .mfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;
-         border-top:1px solid var(--line);margin-top:auto}
+  .mbar{display:flex;align-items:center;gap:10px;padding:14px 16px 8px;flex-wrap:wrap}
+  .mbar .switch{margin-left:auto;display:flex;align-items:center;gap:7px;color:var(--dim);font-size:11px;margin-bottom:0}
+  .mbar select{width:auto;min-width:84px}
+  .mlist{overflow:auto;padding:0 16px 12px;min-height:70px;max-height:46vh}
+  .mlist input{width:84px;text-align:center}
+  .mfoot{
+    display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;
+    border-top:1px solid var(--line);margin-top:auto;background:rgba(0,0,0,.12)
+  }
+  .rlist{display:flex;flex-direction:column;gap:11px;padding:16px 16px 8px;color:var(--dim);font-size:12px;line-height:1.75}
+  .rlist .row{display:flex;gap:9px}
+  .rlist .row::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--line3);margin-top:8px;flex-shrink:0}
+  .rlist b{color:var(--txt);font-weight:600}
+  .rlist .warnline{color:var(--warn)}
+
+  @media (max-width:1080px){
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .panels{grid-template-columns:1fr}
+    header{flex-wrap:wrap;gap:10px}
+    .topright{margin-left:0;width:100%;justify-content:flex-end}
+  }
+  @media (max-width:720px){
+    main{padding:14px 12px 32px}
+    header{padding:10px 12px}
+    .chips{display:none}
+    .kpis{grid-template-columns:1fr 1fr}
+    .mrow{grid-template-columns:1fr}
+    .mrow .wide{grid-column:auto}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none !important;transition:none !important}
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>UnionStudio</h1>
-  <span class="meta">版本 <b id="ver">-</b></span>
-  <span class="meta">运行 <b id="uptime">-</b></span>
-  <span class="meta">监听 <b id="listen">-</b></span>
-  <span class="meta">累计请求 <b id="total">-</b></span>
-  <span class="meta">日志 <b id="logstate">-</b></span>
-  <button class="mini" id="restartBtn" style="margin-left:auto" onclick="askRestart()">重启服务</button>
-  <span class="meta" id="conn">连接中…</span>
+  <div class="brand">
+    <span class="mark">US</span>
+    <div>
+      <h1>UnionStudio</h1>
+      <p>多上游聚合网关</p>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip">版本 <b id="ver">-</b></span>
+    <span class="chip">运行 <b id="uptime">-</b></span>
+    <span class="chip">监听 <b id="listen">-</b></span>
+    <span class="chip">累计 <b id="total">-</b></span>
+    <span class="chip">日志 <b id="logstate" class="off">-</b></span>
+  </div>
+  <div class="topright">
+    <span class="pill" id="conn">连接中…</span>
+    <button class="ghost" id="restartBtn" onclick="askRestart()">重启服务</button>
+  </div>
 </header>
 
-<div id="cfgbad" class="banner hidden"></div>
-
 <main>
+  <div id="cfgbad" class="banner hidden"></div>
+
+  <div class="kpis">
+    <div class="kpi"><span class="kpi-k">上游在线</span><span class="kpi-v" id="kUps">-</span><span class="kpi-s" id="kUpsSub">-</span></div>
+    <div class="kpi accent"><span class="kpi-k">聚合模型</span><span class="kpi-v" id="kModels">-</span><span class="kpi-s" id="kModelsSub">-</span></div>
+    <div class="kpi"><span class="kpi-k">在飞请求</span><span class="kpi-v" id="kFlight">-</span><span class="kpi-s" id="kFlightSub">-</span></div>
+    <div class="kpi"><span class="kpi-k">最近请求</span><span class="kpi-v" id="kRecent">-</span><span class="kpi-s" id="kRecentSub">-</span></div>
+  </div>
+
   <section>
-    <h2><span>上游实例</span><button class="mini" onclick="openUp()">新建上游</button></h2>
-    <table>
-      <thead><tr>
-        <th>状态</th><th>ID / 名称</th><th>地址</th><th class="num">默认槽位</th>
-        <th>占用</th><th>模型（在飞/额度）</th><th class="num">探活</th><th></th>
-      </tr></thead>
-      <tbody id="ups"></tbody>
-    </table>
+    <h2>
+      <span class="title">上游实例 <span class="count" id="upsCount">0</span></span>
+      <span class="spacer"><button class="primary mini" onclick="openUp()">+ 新建上游</button></span>
+    </h2>
+    <div class="tw">
+      <table>
+        <thead><tr>
+          <th>状态</th><th>ID / 名称</th><th>地址</th><th class="num">默认槽位</th>
+          <th>占用</th><th>模型（在飞/额度）</th><th class="num">探活</th><th></th>
+        </tr></thead>
+        <tbody id="ups"></tbody>
+      </table>
+    </div>
     <div class="hint">并发额度按（实例 × 模型）计算：一台实例可以同时加载多个模型，各自并行度不同。新建或编辑上游时先获取模型列表，再逐个填并发度；未列出的模型用默认槽位。改动立即写回配置文件并生效，不影响正在进行的请求。</div>
   </section>
 
   <section>
-    <h2><span>聚合模型</span><span id="q" style="text-transform:none;font-weight:400"></span></h2>
-    <table>
-      <thead><tr>
-        <th>模型</th><th class="num">并发额度</th><th class="num">在飞</th><th>分布</th>
-      </tr></thead>
-      <tbody id="models"></tbody>
-    </table>
+    <h2><span class="title">聚合模型</span><span class="spacer"><span id="q"></span></span></h2>
+    <div class="tw">
+      <table>
+        <colgroup><col style="width:280px" /><col style="width:130px" /><col style="width:100px" /><col /></colgroup>
+        <thead><tr>
+          <th>模型</th><th class="num">并发额度</th><th class="num">在飞</th><th>分布</th>
+        </tr></thead>
+        <tbody id="models"></tbody>
+      </table>
+    </div>
     <div class="hint">并发额度 = 各实例上该模型额度之和（同一实例里不同模型可以不同）。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
   </section>
 
   <div class="panels">
     <section>
-      <h2><span>调度</span><span id="cfghint2" style="text-transform:none;font-weight:400"></span></h2>
+      <h2><span class="title">调度</span></h2>
       <div class="formv">
         <div><label>排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
         <div><label>探活间隔（秒）</label><input id="c_probe" type="number" min="1" max="3600" /></div>
         <div><button onclick="saveCore()">保存调度参数</button></div>
       </div>
       <div class="stat" id="cfghint"></div>
+      <div class="hint">槽位全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。</div>
     </section>
 
     <section>
-      <h2><span>请求日志</span><span id="logstate2" style="text-transform:none;font-weight:400"></span></h2>
+      <h2><span class="title">请求日志</span><span class="spacer" id="logstate2"></span></h2>
       <div class="formv">
         <div><label>记录模式</label><select id="c_log" onchange="syncVis()">
           <option value="0">关闭（零开销）</option><option value="1">开启（记录完整请求与响应）</option>
         </select></div>
         <div id="logdetail" class="hidden">
           <div><label>日志目录</label><input id="c_logdir" placeholder="logs" /></div>
-          <div><label>单条正文上限（字节，0=不截断）</label><input id="c_logmax" type="number" min="0" max="16777216" /></div>
-          <div><label>保留天数（0=不清理）</label><input id="c_logdays" type="number" min="0" max="3650" /></div>
+          <div class="grid2">
+            <div><label>正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" title="0 = 不截断" /></div>
+            <div><label>保留天数</label><input id="c_logdays" type="number" min="0" max="3650" title="0 = 不清理" /></div>
+          </div>
         </div>
         <div><button onclick="saveLog()">保存日志设置</button></div>
       </div>
       <div class="stat" id="logstat"></div>
-      <div class="hint">关闭时不采集正文、不产生磁盘写入，转发路径零额外开销。上限只作用于日志副本，转发给客户端的内容始终完整。<br>请求保留头部（system prompt 与早期消息在前），响应保留尾部（超时、断流的信息在后）；被裁掉的一侧打 <span class="mono">req_truncated</span> / <span class="mono">resp_truncated</span>。<br>填 0 表示不截断，长响应会完整驻留内存。</div>
+      <div class="hint">关闭时不采集正文、不落盘，转发路径零额外开销。上限只作用于日志副本（0 = 不截断），转发内容始终完整。<br>请求保留头部、响应保留尾部，被裁的一侧打 <span class="mono">req_truncated</span> / <span class="mono">resp_truncated</span>。</div>
     </section>
 
     <section>
-      <h2><span>近期记录</span><span id="recstate2" style="text-transform:none;font-weight:400"></span></h2>
+      <h2><span class="title">近期记录</span><span class="spacer" id="recstate2"></span></h2>
       <div class="formv">
         <div><label>最近请求面板</label><select id="c_recent">
           <option value="1">显示</option><option value="0">关闭（不记录，降低开销）</option>
@@ -166,32 +375,36 @@
   </div>
 
   <section id="flightSec" class="hidden">
-    <h2><span>进行中</span><span id="flightinfo" style="text-transform:none;font-weight:400"></span></h2>
-    <table>
-      <thead><tr>
-        <th>模型</th><th>上游</th><th>路径</th><th class="num">已运行</th><th class="num">已回写</th>
-      </tr></thead>
-      <tbody id="flight"></tbody>
-    </table>
+    <h2><span class="title"><span class="live"></span>进行中 <span class="count" id="flightcount">0</span></span><span class="spacer" id="flightinfo"></span></h2>
+    <div class="tw">
+      <table>
+        <thead><tr>
+          <th>模型</th><th>上游</th><th>路径</th><th class="num">已运行</th><th class="num">已回写</th>
+        </tr></thead>
+        <tbody id="flight"></tbody>
+      </table>
+    </div>
     <div class="hint">请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。</div>
   </section>
 
   <section id="recentSec">
-    <h2><span>最近请求</span><span id="recentinfo" style="text-transform:none;font-weight:400"></span></h2>
-    <table id="recentTable">
-      <thead><tr>
-        <th>时间</th><th>模型</th><th>上游</th><th>路径</th>
-        <th class="num">状态</th><th class="num">排队</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
-      </tr></thead>
-      <tbody id="recent"></tbody>
-    </table>
+    <h2><span class="title">最近请求</span><span class="spacer" id="recentinfo"></span></h2>
+    <div class="tw" style="max-height:460px">
+      <table id="recentTable">
+        <thead><tr>
+          <th>时间</th><th>模型</th><th>上游</th><th>路径</th>
+          <th class="num">状态</th><th class="num">排队</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
+        </tr></thead>
+        <tbody id="recent"></tbody>
+      </table>
+    </div>
     <div class="hint" id="recenthint"></div>
   </section>
 </main>
 
-<div id="modal" class="modal hidden">
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mtitle">
   <div class="sheet">
-    <h3><span id="mtitle">新建上游</span><span class="mono" id="mstate" style="font-weight:400;color:var(--dim)"></span></h3>
+    <h3><span id="mtitle">新建上游</span><span class="spacer mono" id="mstate"></span></h3>
     <div class="mrow">
       <div><label>ID</label><input id="m_id" placeholder="a" /></div>
       <div><label>名称</label><input id="m_name" placeholder="实例 A" /></div>
@@ -200,11 +413,9 @@
       <div><label>默认槽位（未列出的模型用它）</label><input id="m_slots" type="number" min="1" value="1" /></div>
     </div>
     <div class="mbar">
-      <button onclick="fetchModels()">获取模型</button>
+      <button class="ghost" onclick="fetchModels()">获取模型</button>
       <span class="stat" id="mhint" style="padding:0"></span>
-      <label style="margin-left:auto;color:var(--dim);font-size:11px;display:flex;align-items:center;gap:6px">
-        启用 <select id="m_enabled" style="width:auto"><option value="1">是</option><option value="0">否</option></select>
-      </label>
+      <label class="switch">启用 <select id="m_enabled" style="width:auto"><option value="1">是</option><option value="0">否</option></select></label>
     </div>
     <div class="mlist" id="mlist"></div>
     <div class="mfoot">
@@ -214,13 +425,13 @@
   </div>
 </div>
 
-<div id="rmodal" class="modal hidden">
-  <div class="sheet" style="width:min(460px,100%)">
-    <h3><span>重启服务</span><span class="mono" id="rtitle" style="font-weight:400;color:var(--dim)"></span></h3>
+<div id="rmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rtitle2">
+  <div class="sheet" style="width:min(470px,100%)">
+    <h3><span id="rtitle2">重启服务</span><span class="spacer mono" id="rtitle"></span></h3>
     <div class="rlist">
-      <div>即将退出当前进程，由看护进程等待 <b>5 秒</b> 后用同一份配置重新拉起。</div>
-      <div>正在进行的请求会被<b>直接中断</b>，不计入最近请求，也不影响上游模型本身。</div>
-      <div>配置已落盘、日志队列会先冲掉；重启期间本页会短暂显示「连接中断」，恢复后自动刷新。</div>
+      <div class="row">即将退出当前进程，由看护进程等待 <b>5 秒</b> 后用同一份配置重新拉起。</div>
+      <div class="row">正在进行的请求会被<b class="warnline">直接中断</b>，不计入最近请求，也不影响上游模型本身。</div>
+      <div class="row">配置已落盘、日志队列会先冲掉；重启期间本页会短暂显示「连接中断」，恢复后自动刷新。</div>
     </div>
     <div class="mfoot">
       <button onclick="closeRestart()">取消</button>
@@ -241,6 +452,14 @@ const fmtTime = iso => {
   const d = new Date(iso);
   return isNaN(d) ? '-' : d.toLocaleTimeString('zh-CN', {hour12:false});
 };
+const fmtBytes = n => {
+  if (!n) return '0 B';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
+};
+// 状态码配色：2xx 绿、3xx 蓝、4xx 黄、5xx 红
+const codeCls = s => s >= 500 ? 's5' : s >= 400 ? 's4' : s >= 300 ? 's3' : 's2';
 
 let cfgLoaded = false;
 let logDirty = false;
@@ -248,12 +467,11 @@ let recentDirty = false;
 let lastStatus = null;
 let rTimer = null;
 
-const fmtBytes = n => {
-  if (!n) return '0 B';
-  if (n < 1024) return n + ' B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-  return (n / 1024 / 1024).toFixed(2) + ' MB';
-};
+function setConn(kind, text) {
+  const el = $('conn');
+  el.className = 'pill' + (kind ? ' ' + kind : '');
+  el.textContent = text;
+}
 
 // 开关为关闭时，把子参数整块收起，避免误以为可以调
 function syncVis() {
@@ -269,62 +487,94 @@ function render(st) {
   $('total').textContent = st.requests_total;
 
   const lg = st.log || {};
-  $('logstate').textContent = lg.enabled
-    ? `开启 · ${lg.written || 0} 条`
-    : '关闭';
-  $('logstate').className = lg.enabled ? 'ok' : '';
-  $('logstate2').textContent = lg.enabled
+  const logOn = !!lg.enabled;
+  $('logstate').textContent = logOn ? `开启 · ${lg.written || 0} 条` : '关闭';
+  $('logstate').className = logOn ? 'on' : 'off';
+  $('logstate2').textContent = logOn
     ? `已写 ${lg.written || 0} 条 · ${fmtBytes(lg.bytes || 0)}`
     : '未启用';
-  if (!logDirty) $('c_log').value = lg.enabled ? '1' : '0';
+  if (!logDirty) $('c_log').value = logOn ? '1' : '0';
   if (!recentDirty) $('c_recent').value = st.recent_enabled ? '1' : '0';
   syncVis();
   $('recstate2').textContent = st.recent_enabled
     ? (st.recent_limit ? `保留 ${st.recent_limit} 条` : '滚动显示')
     : '已关闭';
-  $('logstat').innerHTML = lg.enabled
-    ? `当前文件 <span class="mono">${esc(lg.file || '-')}</span><br>目录 <span class="mono">${esc(lg.dir || '-')}</span> · 单条上限 ${lg.max_body_bytes ? fmtBytes(lg.max_body_bytes) : '不截断'} · 已写 ${lg.written || 0} 条 · 丢弃 ${lg.dropped || 0} 条 · 累计 ${fmtBytes(lg.bytes || 0)}`
+  $('logstat').innerHTML = logOn
+    ? `当前文件 <span class="mono">${esc(lg.file || '-')}</span><br>目录 <span class="mono">${esc(lg.dir || '-')}</span><br>单条上限 ${lg.max_body_bytes ? fmtBytes(lg.max_body_bytes) : '不截断'} · 已写 ${lg.written || 0} 条 · 丢弃 ${lg.dropped || 0} 条 · 累计 ${fmtBytes(lg.bytes || 0)}`
     : '';
 
-  lastUp = new Map((st.upstreams || []).map(u => [u.id, u]));
-  $('ups').innerHTML = (st.upstreams || []).map(u => {
-    const dot = !u.enabled ? 'idle' : (u.healthy ? 'ok' : 'bad');
+  const ups = st.upstreams || [];
+  const models = st.models || [];
+  const flightList = st.inflight || [];
+  const recentList = st.recent || [];
+
+  // ---- KPI ----
+  const online = ups.filter(u => u.enabled && u.healthy).length;
+  const disabled = ups.filter(u => !u.enabled).length;
+  $('kUps').textContent = `${online} / ${ups.length}`;
+  $('kUpsSub').textContent = !ups.length ? '还没有配置上游'
+    : disabled ? `${disabled} 台停用` : '全部启用';
+  const slots = models.reduce((a, m) => a + m.concurrency, 0);
+  $('kModels').textContent = models.length;
+  $('kModelsSub').textContent = models.length ? `总槽位 ${slots}` : '暂无可用模型';
+  $('kFlight').textContent = flightList.length;
+  $('kFlightSub').textContent = `累计开始 ${st.requests_total}`;
+  $('kRecent').textContent = st.recent_enabled ? recentList.length : '—';
+  $('kRecentSub').textContent = st.recent_enabled ? `已完成 ${st.requests_done}` : '面板已关闭';
+
+  // ---- 上游实例 ----
+  $('upsCount').textContent = ups.length;
+  lastUp = new Map(ups.map(u => [u.id, u]));
+  $('ups').innerHTML = ups.map(u => {
+    const state = !u.enabled ? ['idle', '停用'] : (u.healthy ? ['ok', '在线'] : ['bad', '离线']);
     const slotsOf = m => (u.model_slots && u.model_slots[m]) || u.slots || 1;
     const inflightOf = m => (u.inflight || {})[m] || 0;
     const totalCap = (u.models || []).reduce((a, m) => a + slotsOf(m), 0);
     const inflight = Object.values(u.inflight || {}).reduce((a, b) => a + b, 0);
     const pct = Math.min(100, totalCap ? inflight / totalCap * 100 : 0);
-    const models = (u.models || []).map(m => {
+
+    const chips = (u.models || []).map(m => {
       const cap = slotsOf(m), n = inflightOf(m);
-      const hot = n >= cap ? 'style="color:var(--warn)"' : '';
-      return `<span class="tag" title="在飞 ${n} / 额度 ${cap}">${esc(m)} <b ${hot}>${n}/${cap}</b></span>`;
+      return `<span class="chip-model" title="在飞 ${n} / 额度 ${cap}">
+        <span class="nm">${esc(m)}</span>
+        <span class="rt${n >= cap ? ' hot' : ''}">${n}/${cap}</span>
+        <span class="bar mini"><i class="${n >= cap ? 'full' : ''}" style="width:${Math.min(100, cap ? n / cap * 100 : 0)}%"></i></span>
+      </span>`;
     }).join('');
     // 配置过、但这台实例当前不再提供的模型：保留额度，标为失联，不参与聚合
     const lost = (u.lost_models || []).map(m =>
-      `<span class="tag" style="color:var(--err);box-shadow:inset 0 0 0 1px var(--err)" title="该模型在这台实例上已不可用，额度设置保留；恢复后自动沿用">${esc(m)} 失联 ${slotsOf(m)}</span>`
+      `<span class="chip-model lost" title="该模型在这台实例上已不可用，额度设置保留；恢复后自动沿用">
+        <span class="nm">${esc(m)}</span><span class="rt">失联 · 额度 ${slotsOf(m)}</span></span>`
     ).join('');
-    const modelCell = (models + lost) || '<span class="err">无</span>';
+    const modelCell = (chips + lost) || '<span class="empty" style="padding:0">无</span>';
+    const latency = u.enabled
+      ? `${u.latency_ms || 0}ms${u.last_error ? `<br><span class="err" title="${esc(u.last_error)}">探活失败</span>` : ''}`
+      : '<span class="sub">—</span>';
+
     return `<tr>
-      <td><span class="dot ${dot}"></span>${!u.enabled ? '停用' : (u.healthy ? '在线' : '离线')}</td>
+      <td><span class="state ${state[0]}"><span class="dot ${state[0]}"></span>${state[1]}</span></td>
       <td><b>${esc(u.id)}</b><br><span class="tag">${esc(u.name)}</span></td>
       <td class="mono">${esc(u.base_url)}</td>
       <td class="num">${u.slots}</td>
-      <td><div class="bar" title="${inflight}/${totalCap}"><i class="${inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
+      <td><div class="bar" title="在飞 ${inflight} / 总额度 ${totalCap}"><i class="${inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
       <td>${modelCell}</td>
-      <td class="num">${u.latency_ms || 0}ms${u.last_error ? `<br><span class="err" title="${esc(u.last_error)}">错误</span>` : ''}</td>
-      <td style="white-space:nowrap">
+      <td class="num">${latency}</td>
+      <td><div class="btnrow">
         <button class="mini" onclick="openUp('${esc(u.id)}')">编辑</button>
         <button class="mini" onclick="probe('${esc(u.id)}')">探活</button>
         <button class="mini danger" onclick="delUp('${esc(u.id)}')">删除</button>
-      </td></tr>`;
-  }).join('') || `<tr><td colspan="8" class="empty">还没有配置上游，点右上角「新建上游」</td></tr>`;
+      </div></td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="empty">还没有配置上游，点右上角「新建上游」开始</td></tr>`;
 
-  $('models').innerHTML = (st.models || []).map(m => {
+  // ---- 聚合模型 ----
+  $('models').innerHTML = models.map(m => {
     const dist = m.routes.map(r => {
       const pct = r.slots ? Math.min(100, r.inflight / r.slots * 100) : 0;
-      return `<span class="tag" title="${r.inflight}/${r.slots}">${esc(r.upstream_id)}
-        <span class="bar" style="display:inline-block;width:40px;vertical-align:middle">
-          <i class="${r.inflight >= r.slots ? 'full' : ''}" style="width:${pct}%"></i></span></span>`;
+      return `<span class="chip-model" title="${r.inflight}/${r.slots}">
+        <span class="nm">${esc(r.upstream_id)}</span>
+        <span class="rt${r.inflight >= r.slots ? ' hot' : ''}">${r.inflight}/${r.slots}</span>
+        <span class="bar mini"><i class="${r.inflight >= r.slots ? 'full' : ''}" style="width:${pct}%"></i></span>
+      </span>`;
     }).join('');
     return `<tr>
       <td><b>${esc(m.id)}</b></td>
@@ -333,54 +583,51 @@ function render(st) {
       <td>${dist}</td></tr>`;
   }).join('') || `<tr><td colspan="4" class="empty">没有可用模型，检查上游是否加载了模型</td></tr>`;
 
-  $('q').textContent = (st.models || []).length
-    ? `${st.models.length} 个模型，总槽位 ${st.models.reduce((a, m) => a + m.concurrency, 0)}` : '';
+  $('q').textContent = models.length
+    ? `${models.length} 个模型 · 总槽位 ${slots}` : '';
 
-  // 进行中：不受「最近请求」开关影响，请求还在跑就先显示在这里
-  const fl = st.inflight || [];
-  if (fl.length) {
+  // ---- 进行中：不受「最近请求」开关影响 ----
+  if (flightList.length) {
     $('flightSec').classList.remove('hidden');
-    $('flightinfo').textContent = fl.length + ' 条进行中';
-    $('flight').innerHTML = fl.map(r => `<tr>
+    $('flightcount').textContent = flightList.length;
+    $('flightinfo').textContent = '实时刷新 · 2s';
+    $('flight').innerHTML = flightList.map(r => `<tr>
       <td><b>${esc(r.model)}</b></td>
       <td>${esc(r.upstream_id || '-')}</td>
-      <td class="mono">${esc(r.path)}${r.stream ? ' <span class="tag">SSE</span>' : ''}</td>
+      <td><span class="mono">${esc(r.path)}</span>${r.stream ? ' <span class="tag sse">SSE</span>' : ''}</td>
       <td class="num">${(r.elapsed_ms / 1000).toFixed(1)}s</td>
-      <td class="num">${r.bytes || 0}</td></tr>`).join('');
+      <td class="num">${fmtBytes(r.bytes || 0)}</td></tr>`).join('');
   } else {
     $('flightSec').classList.add('hidden');
     $('flight').innerHTML = '';
   }
 
-  // 最近请求：面板关闭时整块收起，只留上方「近期记录」里的开关
+  // ---- 最近请求 ----
   $('recentSec').classList.toggle('hidden', !st.recent_enabled);
-
-  $('cfghint').textContent = st.config_path ? `配置：${st.config_path} · listen 改动后点右上「重启服务」生效` : '';
-
   if (!st.recent_enabled) {
     $('recent').innerHTML = '';
   } else {
-    const list = st.recent || [];
     const limit = st.recent_limit || 0;
     $('recentinfo').textContent = limit
-      ? `保留最近 ${limit} 条（表格最多显示 200 条）`
-      : `滚动显示（默认 ${Math.max(list.length, 200)} 条窗口）`;
-    $('recent').innerHTML = list.slice(0, 200).map(r => {
-      const code = r.status >= 400 ? 'err' : '';
-      return `<tr>
+      ? `保留最近 ${limit} 条 · 表格最多显示 200 条`
+      : `滚动显示 · 默认 ${Math.max(recentList.length, 200)} 条窗口`;
+    $('recent').innerHTML = recentList.slice(0, 200).map(r => `<tr>
         <td class="mono">${fmtTime(r.at)}</td>
         <td>${esc(r.model)}</td>
         <td>${esc(r.upstream_id || '-')}</td>
-        <td class="mono">${esc(r.path)}${r.stream ? ' <span class="tag">SSE</span>' : ''}</td>
-        <td class="num ${code}">${r.status}</td>
+        <td><span class="mono">${esc(r.path)}</span>${r.stream ? ' <span class="tag sse">SSE</span>' : ''}</td>
+        <td class="num"><span class="code ${codeCls(r.status)}">${r.status}</span></td>
         <td class="num">${r.queue_ms != null ? r.queue_ms + 'ms' : '-'}</td>
         <td class="num">${r.ttft_ms >= 0 ? r.ttft_ms + 'ms' : '-'}</td>
         <td class="num">${r.duration_ms}ms</td>
-        <td class="num">${r.bytes || 0}</td></tr>`;
-    }).join('') || `<tr><td colspan="9" class="empty">暂无请求</td></tr>`;
+        <td class="num">${fmtBytes(r.bytes || 0)}</td></tr>`).join('')
+      || `<tr><td colspan="9" class="empty">暂无请求</td></tr>`;
   }
 
-  if (lg.enabled) {
+  $('cfghint').textContent = st.config_path
+    ? `配置：${st.config_path} · listen 改动后点右上「重启服务」生效` : '';
+
+  if (logOn) {
     $('recenthint').textContent = `日志开启：完整请求与响应写入 ${lg.file || lg.dir}，已写 ${lg.written || 0} 条，丢弃 ${lg.dropped || 0} 条`;
   } else {
     $('recenthint').textContent = st.recent_enabled
@@ -425,11 +672,9 @@ async function poll() {
   try {
     const r = await fetch('/api/status');
     render(await r.json());
-    $('conn').textContent = '已连接';
-    $('conn').className = 'meta';
+    setConn('ok', '已连接');
   } catch (e) {
-    $('conn').textContent = '连接中断';
-    $('conn').className = 'meta err';
+    setConn('bad', '连接中断');
   }
 }
 
@@ -437,7 +682,7 @@ async function postCfg(body) {
   const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
   if (!r.ok) { const t = await r.json(); alert(t.error?.message || '保存失败'); return false; }
   const d = await r.json();
-  if (d.restart_required) alert('listen 已修改，需要重启进程才生效');
+  if (d.restart_required) alert('listen 已修改，需要点右上角「重启服务」才生效');
   poll();
   return true;
 }
@@ -477,7 +722,7 @@ function openUp(id) {
   upEditing = id || null;
   const u = id ? lastUp.get(id) : null;
   $('mtitle').textContent = u ? ('编辑上游 ' + u.id) : '新建上游';
-  $('mstate').textContent = '';
+  $('mstate').textContent = u ? (u.enabled ? (u.healthy ? '在线' : '离线') : '已停用') : '';
   $('m_id').value = u ? u.id : '';
   $('m_id').disabled = !!u;
   $('m_name').value = u ? u.name : '';
@@ -496,6 +741,7 @@ function openUp(id) {
   renderRows();
   $('modal').classList.remove('hidden');
   if (u) fetchModels(); // 编辑时顺手拉一次最新模型，失联的会被标出来
+  else setTimeout(() => $('m_id').focus(), 30);
 }
 
 function closeUp() {
@@ -540,8 +786,10 @@ function renderRows() {
       <td class="mono">${esc(r.model)}</td>
       <td><input type="number" min="1" max="64" value="${r.slots}"
            oninput="upRows[${i}].slots = Math.max(1, Math.min(64, parseInt(this.value || '1', 10) || 1))" /></td>
-      <td>${r.lost ? '<span class="err">失联</span>' : '<span style="color:var(--ok)">在线</span>'}</td>
-      <td><button class="mini danger" onclick="dropRow(${i})">移除</button></td>
+      <td>${r.lost
+        ? '<span class="state bad"><span class="dot bad"></span>失联</span>'
+        : '<span class="state ok"><span class="dot ok"></span>在线</span>'}</td>
+      <td><div class="btnrow"><button class="mini danger" onclick="dropRow(${i})">移除</button></div></td>
     </tr>`).join('')}</tbody></table>`;
 }
 
@@ -617,8 +865,7 @@ function closeRestart() {
 
 async function doRestart() {
   closeRestart();
-  $('conn').textContent = '正在重启…';
-  $('conn').className = 'meta warn';
+  setConn('warn', '正在重启…');
   try {
     await fetch('/api/restart', {method:'POST'});
   } catch (e) { /* 进程可能刚好在应答前退出，照常等恢复 */ }
@@ -638,14 +885,26 @@ async function doRestart() {
       down = true;
     }
   }
-  $('conn').textContent = '重启后未能连上';
-  $('conn').className = 'meta err';
+  setConn('bad', '重启后未能连上');
 }
 
 $('c_log').addEventListener('change', () => { logDirty = true; syncVis(); });
 $('c_recent').addEventListener('change', () => {
   recentDirty = true;
   $('recentLimitCell').classList.toggle('hidden', $('c_recent').value !== '1');
+});
+
+// Esc 关闭弹层；点遮罩空白处也关闭
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('rmodal').classList.contains('hidden')) closeRestart();
+  else if (!$('modal').classList.contains('hidden')) closeUp();
+});
+document.querySelectorAll('.modal').forEach(m => {
+  m.addEventListener('mousedown', e => {
+    if (e.target !== m) return;
+    if (m.id === 'rmodal') closeRestart(); else closeUp();
+  });
 });
 
 poll();

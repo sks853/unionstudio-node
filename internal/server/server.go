@@ -123,7 +123,20 @@ func (s *Server) handleModelDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, mv := range s.rt.Models() {
 		if mv.ID == id {
-			writeJSON(w, http.StatusOK, map[string]any{"id": mv.ID, "object": "model", "x_union": mv})
+			ids := make([]string, 0, len(mv.Routes))
+			for _, rt := range mv.Routes {
+				ids = append(ids, rt.UpstreamID)
+			}
+			// 与 /v1/models 列表保持同一组扁平字段，客户端不用为详情单独适配
+			writeJSON(w, http.StatusOK, map[string]any{
+				"id":                  mv.ID,
+				"object":              "model",
+				"owned_by":            "unionstudio",
+				"x_union_concurrency": mv.Concurrency,
+				"x_union_upstreams":   ids,
+				"x_union_inflight":    mv.Inflight,
+				"x_union":             mv,
+			})
 			return
 		}
 	}
@@ -613,14 +626,64 @@ func (s *Server) handleListUpstreams(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handlePutUpstream 新建或修改一只上游。修改时只覆盖请求里带了的字段：
+// 少传的字段不该被零值悄悄改掉——少传 enabled 会把实例停用，
+// 少传 model_slots 会把按模型配好的并发清空，都属于难排查的坑。
 func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
-	var u store.Upstream
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&u); err != nil {
+	var in struct {
+		ID         string          `json:"id"`
+		Name       *string         `json:"name"`
+		BaseURL    *string         `json:"base_url"`
+		APIKey     *string         `json:"api_key"`
+		Slots      *int            `json:"slots"`
+		ModelSlots *map[string]int `json:"model_slots"`
+		TimeoutSec *int            `json:"timeout_sec"`
+		Enabled    *bool           `json:"enabled"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
 		return
 	}
-	// Put 内部会 trim，这里先 trim 一份，避免回读时用带空格的原值找不到。
-	u.ID = strings.TrimSpace(u.ID)
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		writeErr(w, http.StatusBadRequest, "bad_id", "id 不能为空")
+		return
+	}
+	// store 会把 slots<1 兜成 1（为了容错手写配置），接口层不能这样：
+	// 用户填 0 就该报错，而不是悄悄变成 1。
+	if in.Slots != nil && (*in.Slots < 1 || *in.Slots > 64) {
+		writeErr(w, http.StatusBadRequest, "invalid_slots", fmt.Sprintf("slots 必须在 1..64 之间，当前 %d", *in.Slots))
+		return
+	}
+
+	u := store.Upstream{ID: id, Enabled: true}
+	if old, ok := s.st.Get(id); ok {
+		u = *old // Get 返回深拷贝，改它不会碰到配置本体
+		u.ID = id
+	}
+	if in.Name != nil {
+		u.Name = *in.Name
+	}
+	if in.BaseURL != nil {
+		u.BaseURL = *in.BaseURL
+	}
+	// 空 key 表示「沿用原值」，界面上编辑时本来就不回显密钥
+	if in.APIKey != nil && strings.TrimSpace(*in.APIKey) != "" {
+		u.APIKey = *in.APIKey
+	}
+	if in.Slots != nil {
+		u.Slots = *in.Slots
+	}
+	if in.ModelSlots != nil {
+		u.ModelSlots = *in.ModelSlots
+	}
+	if in.TimeoutSec != nil {
+		u.TimeoutSec = *in.TimeoutSec
+	}
+	if in.Enabled != nil {
+		u.Enabled = *in.Enabled
+	}
+
 	if err := s.st.Put(&u); err != nil {
 		writeErr(w, http.StatusBadRequest, "save_failed", err.Error())
 		return
