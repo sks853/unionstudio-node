@@ -124,12 +124,13 @@
         </select></div>
         <div id="logdetail" class="hidden">
           <div><label>日志目录</label><input id="c_logdir" placeholder="logs" /></div>
-          <div><label>单条正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" /></div>
+          <div><label>单条正文上限（字节，0=不截断）</label><input id="c_logmax" type="number" min="0" max="16777216" /></div>
           <div><label>保留天数（0=不清理）</label><input id="c_logdays" type="number" min="0" max="3650" /></div>
         </div>
         <div><button onclick="saveLog()">保存日志设置</button></div>
       </div>
       <div class="stat" id="logstat"></div>
+      <div class="hint">关闭时不采集正文、不产生磁盘写入，转发路径零额外开销。上限只作用于日志副本，转发给客户端的内容始终完整。<br>请求保留头部（system prompt 与早期消息在前），响应保留尾部（超时、断流的信息在后）；被裁掉的一侧打 <span class="mono">req_truncated</span> / <span class="mono">resp_truncated</span>。<br>填 0 表示不截断，长响应会完整驻留内存。</div>
     </section>
 
     <section>
@@ -220,7 +221,7 @@ function render(st) {
     ? (st.recent_limit ? `保留 ${st.recent_limit} 条` : '滚动显示')
     : '已关闭';
   $('logstat').innerHTML = lg.enabled
-    ? `当前文件 <span class="mono">${esc(lg.file || '-')}</span><br>目录 <span class="mono">${esc(lg.dir || '-')}</span> · 已写 ${lg.written || 0} 条 · 丢弃 ${lg.dropped || 0} 条 · 累计 ${fmtBytes(lg.bytes || 0)}`
+    ? `当前文件 <span class="mono">${esc(lg.file || '-')}</span><br>目录 <span class="mono">${esc(lg.dir || '-')}</span> · 单条上限 ${lg.max_body_bytes ? fmtBytes(lg.max_body_bytes) : '不截断'} · 已写 ${lg.written || 0} 条 · 丢弃 ${lg.dropped || 0} 条 · 累计 ${fmtBytes(lg.bytes || 0)}`
     : '';
 
   $('ups').innerHTML = (st.upstreams || []).map(u => {

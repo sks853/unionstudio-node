@@ -136,6 +136,9 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	flight := s.rt.Begin(model, r.URL.Path)
 	defer s.rt.End(flight)
 
+	// 日志关闭时这里是空串，不做任何拷贝。
+	logReq, logReqCut := s.bodyForLog(body)
+
 	cfg := s.st.Snapshot()
 	queue := time.Duration(cfg.QueueTimeoutSec) * time.Second
 	if queue <= 0 {
@@ -159,7 +162,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			At: start, Model: model, Method: r.Method, Path: r.URL.Path, Status: code,
 			QueueMS: queueMS, DurationMS: time.Since(start).Milliseconds(),
 			Client: r.RemoteAddr, Error: msg,
-			ReqBody: s.bodyForLog(body),
+			ReqBody: logReq, ReqTruncated: logReqCut,
 		})
 		writeErr(w, code, kind, msg)
 		return
@@ -198,7 +201,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			At: start, Model: model, Upstream: up.ID, Method: r.Method, Path: r.URL.Path,
 			Status: http.StatusBadGateway, QueueMS: queueMS,
 			DurationMS: time.Since(start).Milliseconds(), Client: r.RemoteAddr,
-			Error: err.Error(), ReqBody: s.bodyForLog(body),
+			Error: err.Error(), ReqBody: logReq, ReqTruncated: logReqCut,
 		})
 		writeErr(w, http.StatusBadGateway, "upstream_error", fmt.Sprintf("%s: %v", up.ID, err))
 		return
@@ -212,22 +215,18 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	s.rt.SetStream(flight, strings.Contains(resp.Header.Get("Content-Type"), "event-stream"))
 
 	logOn := s.jr.Enabled()
-	maxCapture := s.jr.MaxBody()
-	var captured []byte
-	truncated := false
-	if logOn && maxCapture > 0 {
-		captured = make([]byte, 0, 4096)
-	}
+	cap := &tailCap{max: s.jr.MaxBody()}
 
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32<<10)
 	var written int64
 	var ttft int64 = -1
+	clientAbort := false
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
-				truncated = true
+				clientAbort = true
 				break
 			}
 			if ttft < 0 {
@@ -235,14 +234,8 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 			}
 			written += int64(n)
 			s.rt.AddBytes(flight, int64(n))
-			if logOn && maxCapture > 0 && len(captured) < maxCapture {
-				room := maxCapture - len(captured)
-				if n <= room {
-					captured = append(captured, buf[:n]...)
-				} else {
-					captured = append(captured, buf[:room]...)
-					truncated = true
-				}
+			if logOn {
+				cap.Write(buf[:n])
 			}
 			if flusher != nil {
 				flusher.Flush()
@@ -258,10 +251,11 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		At: start, Model: model, Upstream: up.ID, Method: r.Method, Path: r.URL.Path,
 		Status: resp.StatusCode, QueueMS: queueMS, TTFTms: ttft,
 		DurationMS: time.Since(start).Milliseconds(), Bytes: written, Stream: isStream,
-		Client: r.RemoteAddr, ReqBody: s.bodyForLog(body), Truncated: truncated,
+		Client: r.RemoteAddr, ReqBody: logReq, ReqTruncated: logReqCut,
+		ClientAbort: clientAbort, RespTruncated: cap.dropped > 0,
 	}
 	if logOn {
-		entry.RespBody = string(captured)
+		entry.RespBody = string(cap.data)
 	}
 	s.rt.Record(router.Recent{
 		At: start, Model: model, UpstreamID: up.ID, Path: r.URL.Path,
@@ -278,15 +272,45 @@ func (s *Server) record(start time.Time, rec router.Recent, entry journal.Entry)
 }
 
 // bodyForLog 在日志关闭时不做任何拷贝，避免无谓分配。
-func (s *Server) bodyForLog(body []byte) string {
+// 请求正文保留头部窗口：system prompt 与早期消息在头部，重复的对话在尾部。
+func (s *Server) bodyForLog(body []byte) (string, bool) {
 	if !s.jr.Enabled() {
-		return ""
+		return "", false
 	}
 	max := s.jr.MaxBody()
-	if max <= 0 || len(body) <= max {
-		return string(body)
+	if max > 0 && len(body) > max {
+		return string(body[:max]), true
 	}
-	return string(body[:max])
+	return string(body), false
+}
+
+// tailCap 累积响应正文，只保留最后 max 字节。
+// 超时、截断、上游断流这类问题的有效信息在响应尾部，留头部等于留了个开头。
+// max <= 0 表示不截断，此时按原样累积（调用方自己承担内存）。
+type tailCap struct {
+	max     int
+	data    []byte
+	dropped int
+}
+
+func (t *tailCap) Write(p []byte) {
+	if len(p) == 0 {
+		return
+	}
+	if t.max <= 0 {
+		t.data = append(t.data, p...)
+		return
+	}
+	if len(p) >= t.max {
+		t.dropped += len(t.data) + len(p) - t.max
+		t.data = append(t.data[:0], p[len(p)-t.max:]...)
+		return
+	}
+	if over := len(t.data) + len(p) - t.max; over > 0 {
+		t.dropped += over
+		t.data = append(t.data[:0], t.data[over:]...)
+	}
+	t.data = append(t.data, p...)
 }
 
 // joinTarget 把对外路径拼到上游 base_url 上。
@@ -413,7 +437,16 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 		cur.ProbeIntervalSec = *p.ProbeIntervalSec
 	}
 	if p.Log != nil {
-		cur.Log = *p.Log
+		l := *p.Log
+		// 未提供的子字段沿用当前值：max_body_bytes 为 nil 表示没带这个字段，
+		// 不能当成 0（0 的含义是不截断）。
+		if l.Dir == "" {
+			l.Dir = cur.Log.Dir
+		}
+		if l.MaxBodyBytes == nil {
+			l.MaxBodyBytes = cur.Log.MaxBodyBytes
+		}
+		cur.Log = l
 	}
 	if p.Recent != nil {
 		cur.Recent = *p.Recent
@@ -424,7 +457,7 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := s.st.Snapshot()
-	s.jr.Configure(next.Log.Enabled, next.Log.Dir, next.Log.MaxBodyBytes, next.Log.KeepDays)
+	s.jr.Configure(next.Log.Enabled, next.Log.Dir, next.Log.MaxBody(), next.Log.KeepDays)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"config":           next,

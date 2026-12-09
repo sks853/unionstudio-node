@@ -37,9 +37,21 @@ type Upstream struct {
 type LogConfig struct {
 	Enabled      bool   `json:"enabled"`        // 关闭时不采集请求/响应正文，几乎零开销
 	Dir          string `json:"dir"`            // 日志目录，相对路径按进程工作目录解析
-	MaxBodyBytes int    `json:"max_body_bytes"` // 单条记录里请求/响应正文各自的最大字节数
+	MaxBodyBytes *int   `json:"max_body_bytes"` // 单条正文上限；nil 表示未配置（按默认值），0 表示不截断
 	KeepDays     int    `json:"keep_days"`      // 日志保留天数，0 表示不清理
 }
+
+// MaxBody 返回生效的单条正文上限，0 表示不截断。
+// 用指针区分「没配」和「配成 0」，否则 0 会被默认值覆盖，无法表达不限。
+func (l LogConfig) MaxBody() int {
+	if l.MaxBodyBytes == nil {
+		return DefaultMaxBodyBytes
+	}
+	return *l.MaxBodyBytes
+}
+
+// Int 返回 int 的指针，供构造默认配置使用。
+func intPtr(v int) *int { return &v }
 
 // RecentConfig 控制内存里的「最近请求」环形缓冲。
 type RecentConfig struct {
@@ -78,7 +90,7 @@ func Default() *Config {
 		Log: LogConfig{
 			Enabled:      false,
 			Dir:          "logs",
-			MaxBodyBytes: DefaultMaxBodyBytes,
+			MaxBodyBytes: intPtr(DefaultMaxBodyBytes),
 			KeepDays:     7,
 		},
 		Recent: RecentConfig{
@@ -102,8 +114,8 @@ func ApplyDefaults(c *Config) {
 	if c.Log.Dir == "" {
 		c.Log.Dir = "logs"
 	}
-	if c.Log.MaxBodyBytes <= 0 {
-		c.Log.MaxBodyBytes = DefaultMaxBodyBytes
+	if c.Log.MaxBodyBytes == nil {
+		c.Log.MaxBodyBytes = intPtr(DefaultMaxBodyBytes)
 	}
 	if c.Recent.Limit < 0 {
 		c.Recent.Limit = 0
@@ -132,8 +144,8 @@ func Validate(c *Config) error {
 	if c.Log.Enabled && strings.TrimSpace(c.Log.Dir) == "" {
 		return errors.New("开启日志时 log.dir 不能为空")
 	}
-	if c.Log.MaxBodyBytes < 0 || c.Log.MaxBodyBytes > MaxBodyBytesLimit {
-		return fmt.Errorf("log.max_body_bytes 必须在 0..%d 之间，当前 %d", MaxBodyBytesLimit, c.Log.MaxBodyBytes)
+	if v := c.Log.MaxBody(); v < 0 || v > MaxBodyBytesLimit {
+		return fmt.Errorf("log.max_body_bytes 必须在 0..%d 之间（0 表示不截断），当前 %d", MaxBodyBytesLimit, v)
 	}
 	if c.Log.KeepDays < 0 || c.Log.KeepDays > 3650 {
 		return fmt.Errorf("log.keep_days 必须在 0..3650 之间，当前 %d", c.Log.KeepDays)
@@ -481,6 +493,9 @@ func clone(c *Config) *Config {
 		return Default()
 	}
 	out := *c
+	if c.Log.MaxBodyBytes != nil {
+		out.Log.MaxBodyBytes = intPtr(*c.Log.MaxBodyBytes)
+	}
 	out.Upstreams = make([]*Upstream, 0, len(c.Upstreams))
 	for _, u := range c.Upstreams {
 		if u == nil {

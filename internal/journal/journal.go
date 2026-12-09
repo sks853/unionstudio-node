@@ -32,7 +32,12 @@ type Entry struct {
 	Error      string    `json:"error,omitempty"`
 	ReqBody    string    `json:"req_body,omitempty"`
 	RespBody   string    `json:"resp_body,omitempty"`
-	Truncated  bool      `json:"truncated,omitempty"`
+	// ReqTruncated 表示请求正文只保留了头部窗口。
+	ReqTruncated bool `json:"req_truncated,omitempty"`
+	// RespTruncated 表示响应正文只保留了尾部窗口（超时、断流的信息通常在尾部）。
+	RespTruncated bool `json:"resp_truncated,omitempty"`
+	// ClientAbort 表示客户端中途断开，响应没有写完。
+	ClientAbort bool `json:"client_abort,omitempty"`
 }
 
 // Stats 是给状态页用的日志运行态。
@@ -99,9 +104,8 @@ func (j *Journal) Configure(enabled bool, dir string, maxBody, keepDays int) {
 	if j == nil {
 		return
 	}
-	if maxBody > 0 {
-		j.maxBody.Store(int64(maxBody))
-	}
+	// maxBody 为 0 表示不截断，需要原样存下来，不能当作「没配」跳过。
+	j.maxBody.Store(int64(maxBody))
 	j.keepDay.Store(int64(keepDays))
 	if dir == "" {
 		dir = "logs"

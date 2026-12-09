@@ -61,10 +61,10 @@ func main() {
 		addr = store.DefaultListen
 	}
 
-	jr, err := journal.Open(cfg.Log.Dir, cfg.Log.MaxBodyBytes, cfg.Log.KeepDays, cfg.Log.Enabled)
+	jr, err := journal.Open(cfg.Log.Dir, cfg.Log.MaxBody(), cfg.Log.KeepDays, cfg.Log.Enabled)
 	if err != nil {
 		log.Printf("日志初始化失败（降级为关闭）: %v", err)
-		jr, _ = journal.Open(cfg.Log.Dir, cfg.Log.MaxBodyBytes, cfg.Log.KeepDays, false)
+		jr, _ = journal.Open(cfg.Log.Dir, cfg.Log.MaxBody(), cfg.Log.KeepDays, false)
 	}
 	defer jr.Close()
 
@@ -76,7 +76,7 @@ func main() {
 		if cause != nil {
 			log.Printf("外部配置非法，已回滚: %v", cause)
 		}
-		jr.Configure(c.Log.Enabled, c.Log.Dir, c.Log.MaxBodyBytes, c.Log.KeepDays)
+		jr.Configure(c.Log.Enabled, c.Log.Dir, c.Log.MaxBody(), c.Log.KeepDays)
 	})
 	st.Watch(ctx, watchInterval)
 
