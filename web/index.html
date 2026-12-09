@@ -43,7 +43,11 @@
                border-radius:6px;padding:6px 8px;font-size:12px;width:100%}
   .form{display:grid;grid-template-columns:1.1fr 1fr 2.4fr 1.4fr .6fr .7fr auto;
         gap:8px;padding:12px 14px;align-items:end}
-  .form2{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px 14px;align-items:end}
+  .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;align-items:start}
+  .formv{display:grid;grid-template-columns:1fr;gap:10px;padding:12px 14px;align-items:end}
+  .formv label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
+  .formv .hidden{display:none}
+  .stat{color:var(--dim);font-size:11px;padding:0 14px 10px;line-height:1.6}
   .form label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
   .empty{padding:14px;color:var(--dim)}
   .err{color:var(--err)}
@@ -101,26 +105,45 @@
     <div class="hint">并发额度 = 所有提供该模型的上游槽位之和。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
   </section>
 
-  <section>
-    <h2>运行参数</h2>
-    <div class="form2">
-      <div><label>排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
-      <div><label>探活间隔（秒）</label><input id="c_probe" type="number" min="1" max="3600" /></div>
-      <div><label>请求日志</label><select id="c_log">
-        <option value="0">关闭（零开销）</option><option value="1">开启（记录完整请求与响应）</option>
-      </select></div>
-      <div><label>日志目录</label><input id="c_logdir" placeholder="logs" /></div>
-      <div><label>单条正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" /></div>
-      <div><label>日志保留天数（0=不清理）</label><input id="c_logdays" type="number" min="0" max="3650" /></div>
-      <div><label>最近请求面板</label><select id="c_recent">
-        <option value="1">显示</option><option value="0">隐藏（不记录，降低开销）</option>
-      </select></div>
-      <div><label>保留条数（0=默认滚动）</label><input id="c_recentlimit" type="number" min="0" max="20000" /></div>
-      <div><button onclick="saveCfg()">保存运行参数</button></div>
-      <div style="color:var(--dim);font-size:11px;line-height:1.4">改动立即写入配置文件并热生效；<span class="mono">listen</span> 需重启。</div>
-    </div>
-    <div class="hint" id="cfghint"></div>
-  </section>
+  <div class="panels">
+    <section>
+      <h2><span>调度</span><span id="cfghint2" style="text-transform:none;font-weight:400"></span></h2>
+      <div class="formv">
+        <div><label>排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
+        <div><label>探活间隔（秒）</label><input id="c_probe" type="number" min="1" max="3600" /></div>
+        <div><button onclick="saveCore()">保存调度参数</button></div>
+      </div>
+      <div class="stat" id="cfghint"></div>
+    </section>
+
+    <section>
+      <h2><span>请求日志</span><span id="logstate2" style="text-transform:none;font-weight:400"></span></h2>
+      <div class="formv">
+        <div><label>记录模式</label><select id="c_log" onchange="syncVis()">
+          <option value="0">关闭（零开销）</option><option value="1">开启（记录完整请求与响应）</option>
+        </select></div>
+        <div id="logdetail" class="hidden">
+          <div><label>日志目录</label><input id="c_logdir" placeholder="logs" /></div>
+          <div><label>单条正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" /></div>
+          <div><label>保留天数（0=不清理）</label><input id="c_logdays" type="number" min="0" max="3650" /></div>
+        </div>
+        <div><button onclick="saveLog()">保存日志设置</button></div>
+      </div>
+      <div class="stat" id="logstat"></div>
+    </section>
+
+    <section>
+      <h2><span>近期记录</span><span id="recstate2" style="text-transform:none;font-weight:400"></span></h2>
+      <div class="formv">
+        <div><label>最近请求面板</label><select id="c_recent">
+          <option value="1">显示</option><option value="0">关闭（不记录，降低开销）</option>
+        </select></div>
+        <div id="recentLimitCell"><label>保留条数（0=默认滚动）</label><input id="c_recentlimit" type="number" min="0" max="20000" /></div>
+        <div><button onclick="saveRecent()">保存记录设置</button></div>
+      </div>
+      <div class="hint">关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。</div>
+    </section>
+  </div>
 
   <section id="flightSec" class="hidden">
     <h2><span>进行中</span><span id="flightinfo" style="text-transform:none;font-weight:400"></span></h2>
@@ -135,7 +158,7 @@
 
   <section id="recentSec">
     <h2><span>最近请求</span><span id="recentinfo" style="text-transform:none;font-weight:400"></span></h2>
-    <table>
+    <table id="recentTable">
       <thead><tr>
         <th>时间</th><th>模型</th><th>上游</th><th>路径</th>
         <th class="num">状态</th><th class="num">排队</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
@@ -160,6 +183,21 @@ const fmtTime = iso => {
 };
 
 let cfgLoaded = false;
+let logDirty = false;
+let recentDirty = false;
+
+const fmtBytes = n => {
+  if (!n) return '0 B';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
+};
+
+// 开关为关闭时，把子参数整块收起，避免误以为可以调
+function syncVis() {
+  $('logdetail').classList.toggle('hidden', $('c_log').value !== '1');
+  $('recentLimitCell').classList.toggle('hidden', $('c_recent').value !== '1');
+}
 
 function render(st) {
   $('ver').textContent = st.version;
@@ -172,6 +210,18 @@ function render(st) {
     ? `开启 · ${lg.written || 0} 条`
     : '关闭';
   $('logstate').className = lg.enabled ? 'ok' : '';
+  $('logstate2').textContent = lg.enabled
+    ? `已写 ${lg.written || 0} 条 · ${fmtBytes(lg.bytes || 0)}`
+    : '未启用';
+  if (!logDirty) $('c_log').value = lg.enabled ? '1' : '0';
+  if (!recentDirty) $('c_recent').value = st.recent_enabled ? '1' : '0';
+  syncVis();
+  $('recstate2').textContent = st.recent_enabled
+    ? (st.recent_limit ? `保留 ${st.recent_limit} 条` : '滚动显示')
+    : '已关闭';
+  $('logstat').innerHTML = lg.enabled
+    ? `当前文件 <span class="mono">${esc(lg.file || '-')}</span><br>目录 <span class="mono">${esc(lg.dir || '-')}</span> · 已写 ${lg.written || 0} 条 · 丢弃 ${lg.dropped || 0} 条 · 累计 ${fmtBytes(lg.bytes || 0)}`
+    : '';
 
   $('ups').innerHTML = (st.upstreams || []).map(u => {
     const dot = !u.enabled ? 'idle' : (u.healthy ? 'ok' : 'bad');
@@ -225,14 +275,14 @@ function render(st) {
     $('flight').innerHTML = '';
   }
 
-  // 最近请求面板：配置关闭时整个区块隐藏，且不再渲染表格
-  const sec = $('recentSec');
+  // 最近请求：面板关闭时整块收起，只留上方「近期记录」里的开关
+  $('recentSec').classList.toggle('hidden', !st.recent_enabled);
+
+  $('cfghint').textContent = st.config_path ? `配置：${st.config_path} · listen 改动需重启` : '';
+
   if (!st.recent_enabled) {
-    sec.classList.add('hidden');
     $('recent').innerHTML = '';
-    $('cfghint').textContent = `配置：${st.config_path || ''} · 日志 ${lg.enabled ? '开启' : '关闭'} · 最近请求面板已关闭`;
   } else {
-    sec.classList.remove('hidden');
     const list = st.recent || [];
     const limit = st.recent_limit || 0;
     $('recentinfo').textContent = limit
@@ -251,13 +301,14 @@ function render(st) {
         <td class="num">${r.duration_ms}ms</td>
         <td class="num">${r.bytes || 0}</td></tr>`;
     }).join('') || `<tr><td colspan="9" class="empty">暂无请求</td></tr>`;
-    $('cfghint').textContent = `配置：${st.config_path || ''} · 日志 ${lg.enabled ? '开启' : '关闭'}`;
   }
 
   if (lg.enabled) {
     $('recenthint').textContent = `日志开启：完整请求与响应写入 ${lg.file || lg.dir}，已写 ${lg.written || 0} 条，丢弃 ${lg.dropped || 0} 条`;
   } else {
-    $('recenthint').textContent = '日志关闭：只有内存里的最近请求，重启即清空。开启后可追踪完整请求与响应。';
+    $('recenthint').textContent = st.recent_enabled
+      ? '日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。'
+      : '面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。';
   }
 
   const bad = $('cfgbad');
@@ -288,6 +339,7 @@ async function loadCfg() {
     $('c_recent').value = c.recent?.enabled ? '1' : '0';
     $('c_recentlimit').value = c.recent?.limit ?? 0;
     $('cfghint').textContent = '配置：' + (d.path || '');
+    syncVis();
   } catch (e) { /* 状态轮询会把连接状态显示出来 */ }
 }
 
@@ -303,27 +355,38 @@ async function poll() {
   }
 }
 
-async function saveCfg() {
-  const body = {
-    queue_timeout_sec: parseInt($('c_queue').value || '30', 10),
-    probe_interval_sec: parseInt($('c_probe').value || '5', 10),
-    log: {
-      enabled: $('c_log').value === '1',
-      dir: $('c_logdir').value.trim() || 'logs',
-      max_body_bytes: parseInt($('c_logmax').value || '65536', 10),
-      keep_days: parseInt($('c_logdays').value || '0', 10)
-    },
-    recent: {
-      enabled: $('c_recent').value === '1',
-      limit: parseInt($('c_recentlimit').value || '0', 10)
-    }
-  };
+async function postCfg(body) {
   const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-  if (!r.ok) { const t = await r.json(); return alert(t.error?.message || '保存失败'); }
+  if (!r.ok) { const t = await r.json(); alert(t.error?.message || '保存失败'); return false; }
   const d = await r.json();
   if (d.restart_required) alert('listen 已修改，需要重启进程才生效');
-  cfgLoaded = false;
   poll();
+  return true;
+}
+
+async function saveCore() {
+  await postCfg({
+    queue_timeout_sec: parseInt($('c_queue').value || '30', 10),
+    probe_interval_sec: parseInt($('c_probe').value || '5', 10)
+  });
+}
+
+async function saveLog() {
+  const ok = await postCfg({ log: {
+    enabled: $('c_log').value === '1',
+    dir: $('c_logdir').value.trim() || 'logs',
+    max_body_bytes: parseInt($('c_logmax').value || '65536', 10),
+    keep_days: parseInt($('c_logdays').value || '0', 10)
+  }});
+  if (ok) logDirty = false;
+}
+
+async function saveRecent() {
+  const ok = await postCfg({ recent: {
+    enabled: $('c_recent').value === '1',
+    limit: parseInt($('c_recentlimit').value || '0', 10)
+  }});
+  if (ok) recentDirty = false;
 }
 
 async function saveUp() {
@@ -352,6 +415,12 @@ async function probe(id) {
   await fetch('/api/upstreams/' + encodeURIComponent(id) + '/probe', {method:'POST'});
   poll();
 }
+
+$('c_log').addEventListener('change', () => { logDirty = true; syncVis(); });
+$('c_recent').addEventListener('change', () => {
+  recentDirty = true;
+  $('recentLimitCell').classList.toggle('hidden', $('c_recent').value !== '1');
+});
 
 poll();
 setInterval(poll, 2000);

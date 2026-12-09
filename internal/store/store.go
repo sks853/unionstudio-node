@@ -358,7 +358,7 @@ func (s *Store) saveLocked() error {
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := replaceFile(tmp, s.path); err != nil {
 		return err
 	}
 	s.fileHash = sha256.Sum256(raw)
@@ -452,7 +452,7 @@ func (s *Store) reject(cause error) {
 		log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
 		return
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := replaceFile(tmp, s.path); err != nil {
 		log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
 		return
 	}
@@ -460,6 +460,20 @@ func (s *Store) reject(cause error) {
 	for _, fn := range listeners {
 		fn(clone(restore), cause)
 	}
+}
+
+// replaceFile 原子替换目标文件。
+// Windows 上 os.Rename 覆盖已存在文件时，若杀毒软件或索引服务短暂持有目标
+// 文件句柄，会返回 "Access is denied"，因此这里退避重试若干次。
+func replaceFile(tmp, dst string) error {
+	var err error
+	for i := 0; i < 10; i++ {
+		if err = os.Rename(tmp, dst); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(20*(i+1)) * time.Millisecond)
+	}
+	return err
 }
 
 func clone(c *Config) *Config {
