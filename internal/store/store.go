@@ -7,6 +7,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -205,6 +207,11 @@ func validateUpstream(u *Upstream) error {
 	if !strings.HasPrefix(u.BaseURL, "http://") && !strings.HasPrefix(u.BaseURL, "https://") {
 		return fmt.Errorf("base_url 必须以 http:// 或 https:// 开头: %q", u.BaseURL)
 	}
+	// 光有前缀不够，"http://" 这种也能过，必须能解析出主机名。
+	parsed, err := url.Parse(u.BaseURL)
+	if err != nil || parsed.Host == "" {
+		return fmt.Errorf("base_url 无法解析: %q", u.BaseURL)
+	}
 	if u.Slots < 1 || u.Slots > 64 {
 		return fmt.Errorf("slots 必须在 1..64 之间，当前 %d", u.Slots)
 	}
@@ -225,6 +232,7 @@ func validateUpstream(u *Upstream) error {
 func normalizeUpstream(u *Upstream) {
 	u.ID = strings.TrimSpace(u.ID)
 	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
+	u.APIKey = strings.TrimSpace(u.APIKey)
 	if u.Slots < 1 {
 		u.Slots = 1
 	}
@@ -239,6 +247,12 @@ func normalizeUpstream(u *Upstream) {
 	if u.Name == "" {
 		u.Name = u.ID
 	}
+}
+
+// stripBOM 去掉 UTF-8 BOM。Windows 记事本另存的 JSON 会带 BOM，
+// 直接 Unmarshal 会报「invalid character 'ï'」，看起来像配置坏了。
+func stripBOM(raw []byte) []byte {
+	return bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 }
 
 // Store 持有内存中的配置，并在改动后落盘。
@@ -268,7 +282,7 @@ func Load(path string) (*Store, error) {
 		return nil, err
 	}
 	cfg := Default()
-	if err := json.Unmarshal(raw, cfg); err != nil {
+	if err := json.Unmarshal(stripBOM(raw), cfg); err != nil {
 		return nil, fmt.Errorf("配置解析失败: %w", err)
 	}
 	ApplyDefaults(cfg)
@@ -294,13 +308,19 @@ func (s *Store) Snapshot() *Config {
 // Upstreams 返回上游列表的拷贝。
 func (s *Store) Upstreams() []*Upstream { return s.Snapshot().Upstreams }
 
-// Get 按 id 查找上游。
+// Get 按 id 查找上游，返回深拷贝（含 model_slots 的独立副本），调用方可以随意改。
 func (s *Store) Get(id string) (*Upstream, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, u := range s.cfg.Upstreams {
 		if u.ID == id {
 			cp := *u
+			if u.ModelSlots != nil {
+				cp.ModelSlots = make(map[string]int, len(u.ModelSlots))
+				for k, v := range u.ModelSlots {
+					cp.ModelSlots[k] = v
+				}
+			}
 			return &cp, true
 		}
 	}
@@ -323,28 +343,31 @@ func (s *Store) OnChange(fn func(*Config, error)) {
 
 // Put 新增或按 id 覆盖一个上游，并落盘。
 func (s *Store) Put(u *Upstream) error {
-	cp := *u
-	normalizeUpstream(&cp)
-	if err := validateUpstream(&cp); err != nil {
+	cp := cloneUpstream(u)
+	normalizeUpstream(cp)
+	if err := validateUpstream(cp); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	prev := clone(s.cfg)
 	for i, old := range s.cfg.Upstreams {
 		if old.ID == cp.ID {
-			s.cfg.Upstreams[i] = &cp
-			return s.saveLocked()
+			s.cfg.Upstreams[i] = cp
+			return s.saveOrRestore(prev)
 		}
 	}
-	s.cfg.Upstreams = append(s.cfg.Upstreams, &cp)
-	return s.saveLocked()
+	s.cfg.Upstreams = append(s.cfg.Upstreams, cp)
+	return s.saveOrRestore(prev)
 }
 
 // Delete 按 id 删除上游，并落盘。
 func (s *Store) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.cfg.Upstreams[:0]
+	// 先留一份原样，再新建切片；直接就地过滤会改掉备份所指向的底层数组。
+	prev := clone(s.cfg)
+	out := make([]*Upstream, 0, len(s.cfg.Upstreams))
 	found := false
 	for _, u := range s.cfg.Upstreams {
 		if u.ID == id {
@@ -357,7 +380,7 @@ func (s *Store) Delete(id string) error {
 		return fmt.Errorf("上游不存在: %s", id)
 	}
 	s.cfg.Upstreams = out
-	return s.saveLocked()
+	return s.saveOrRestore(prev)
 }
 
 // Replace 用一份新配置整体替换当前配置，校验通过后落盘。
@@ -368,13 +391,23 @@ func (s *Store) Replace(cfg *Config) error {
 		return err
 	}
 	s.mu.Lock()
+	prev := clone(s.cfg)
 	s.cfg = next
-	err := s.saveLocked()
+	err := s.saveOrRestore(prev)
 	s.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	s.fire(next)
+	return nil
+}
+
+// saveOrRestore 落盘失败时把内存配置退回改动前，避免「内存说改了、文件没改」。
+func (s *Store) saveOrRestore(prev *Config) error {
+	if err := s.saveLocked(); err != nil {
+		s.cfg = prev
+		return err
+	}
 	return nil
 }
 
@@ -401,9 +434,11 @@ func (s *Store) saveLocked() error {
 	}
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := replaceFile(tmp, s.path); err != nil {
+		_ = os.Remove(tmp) // 别把半成品留在目录里
 		return err
 	}
 	s.fileHash = sha256.Sum256(raw)
@@ -450,7 +485,7 @@ func (s *Store) reloadIfChanged() {
 	}
 
 	next := Default()
-	if err := json.Unmarshal(raw, next); err != nil {
+	if err := json.Unmarshal(stripBOM(raw), next); err != nil {
 		s.reject(fmt.Errorf("配置语法错误: %w", err))
 		return
 	}
@@ -478,6 +513,9 @@ func (s *Store) reloadIfChanged() {
 // reject 丢弃非法的外部改动，并把文件写回上一份合法配置。
 func (s *Store) reject(cause error) {
 	s.mu.Lock()
+	// 同样的错误反复出现（例如文件一直被写坏、又写不回去）就只记一次，
+	// 否则每秒一条日志会把日志文件刷满。
+	repeated := s.lastErr == cause.Error()
 	restore := clone(s.lastValid)
 	raw, err := json.MarshalIndent(restore, "", "  ")
 	if err != nil {
@@ -494,14 +532,20 @@ func (s *Store) reject(cause error) {
 
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
-		log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
+		if !repeated {
+			log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
+		}
 		return
 	}
 	if err := replaceFile(tmp, s.path); err != nil {
-		log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
+		if !repeated {
+			log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
+		}
 		return
 	}
-	log.Printf("[配置] 非法改动已拒绝（%v），已回滚到上一份合法配置", cause)
+	if !repeated {
+		log.Printf("[配置] 非法改动已拒绝（%v），已回滚到上一份合法配置", cause)
+	}
 	for _, fn := range listeners {
 		fn(clone(restore), cause)
 	}
@@ -534,15 +578,23 @@ func clone(c *Config) *Config {
 		if u == nil {
 			continue
 		}
-		cp := *u
-		if u.ModelSlots != nil {
-			ms := make(map[string]int, len(u.ModelSlots))
-			for k, v := range u.ModelSlots {
-				ms[k] = v
-			}
-			cp.ModelSlots = ms
-		}
-		out.Upstreams = append(out.Upstreams, &cp)
+		out.Upstreams = append(out.Upstreams, cloneUpstream(u))
 	}
 	return &out
+}
+
+// cloneUpstream 深拷贝一个上游，model_slots 不与原对象共享。
+func cloneUpstream(u *Upstream) *Upstream {
+	if u == nil {
+		return nil
+	}
+	cp := *u
+	if u.ModelSlots != nil {
+		ms := make(map[string]int, len(u.ModelSlots))
+		for k, v := range u.ModelSlots {
+			ms[k] = v
+		}
+		cp.ModelSlots = ms
+	}
+	return &cp
 }

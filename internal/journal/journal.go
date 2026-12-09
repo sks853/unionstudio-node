@@ -54,9 +54,11 @@ type Stats struct {
 
 // Journal 是异步写盘的日志器。
 type Journal struct {
-	enabled atomic.Bool
-	maxBody atomic.Int64
-	keepDay atomic.Int64
+	enabled   atomic.Bool
+	closed    atomic.Bool
+	closeOnce sync.Once
+	maxBody   atomic.Int64
+	keepDay   atomic.Int64
 
 	mu  sync.Mutex
 	dir string
@@ -64,8 +66,8 @@ type Journal struct {
 	day string
 
 	ch      chan Entry
-	done    chan struct{}
 	wg      sync.WaitGroup
+	sendMu  sync.RWMutex // 保护「检查 closed 后投递」与 Close 的互斥
 	written atomic.Int64
 	dropped atomic.Int64
 	bytes   atomic.Int64
@@ -79,9 +81,8 @@ func Open(dir string, maxBody, keepDays int, enabled bool) (*Journal, error) {
 		dir = "logs"
 	}
 	j := &Journal{
-		dir:  dir,
-		ch:   make(chan Entry, queueCap),
-		done: make(chan struct{}),
+		dir: dir,
+		ch:  make(chan Entry, queueCap),
 	}
 	j.maxBody.Store(int64(maxBody))
 	j.keepDay.Store(int64(keepDays))
@@ -89,9 +90,11 @@ func Open(dir string, maxBody, keepDays int, enabled bool) (*Journal, error) {
 	go j.loop()
 	if enabled {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
+			j.Close() // 停掉写盘协程，避免打开失败时留下悬挂 goroutine
 			return nil, err
 		}
 		if err := j.ensureFile(time.Now()); err != nil {
+			j.Close()
 			return nil, err
 		}
 	}
@@ -101,7 +104,7 @@ func Open(dir string, maxBody, keepDays int, enabled bool) (*Journal, error) {
 
 // Configure 热更新日志参数。
 func (j *Journal) Configure(enabled bool, dir string, maxBody, keepDays int) {
-	if j == nil {
+	if j == nil || j.closed.Load() {
 		return
 	}
 	// maxBody 为 0 表示不截断，需要原样存下来，不能当作「没配」跳过。
@@ -116,6 +119,10 @@ func (j *Journal) Configure(enabled bool, dir string, maxBody, keepDays int) {
 	if changed {
 		j.closeFileLocked()
 		j.dir = dir
+	}
+	if !enabled {
+		// 关闭时立刻释放文件句柄，避免日志目录被长期占用。
+		j.closeFileLocked()
 	}
 	j.mu.Unlock()
 
@@ -143,8 +150,15 @@ func (j *Journal) MaxBody() int {
 }
 
 // Record 提交一条日志，永不阻塞请求路径。
+// 关闭后（包括重启时提前 Close）直接丢弃，不会向已关闭的通道写入。
+// sendMu 保证「检查 closed」与「投递」之间不会被 Close 插进来。
 func (j *Journal) Record(e Entry) {
 	if j == nil || !j.enabled.Load() {
+		return
+	}
+	j.sendMu.RLock()
+	defer j.sendMu.RUnlock()
+	if j.closed.Load() {
 		return
 	}
 	select {
@@ -178,22 +192,29 @@ func (j *Journal) Stats() Stats {
 	}
 }
 
-// Close 停止写入并刷完缓冲区。
+// Close 停止写入并刷完缓冲区。可以安全地重复调用。
 func (j *Journal) Close() {
 	if j == nil {
 		return
 	}
-	close(j.ch)
-	j.wg.Wait()
-	j.mu.Lock()
-	j.closeFileLocked()
-	j.mu.Unlock()
+	j.closeOnce.Do(func() {
+		j.sendMu.Lock()
+		defer j.sendMu.Unlock()
+		j.closed.Store(true)
+		close(j.ch)
+		j.wg.Wait()
+		j.mu.Lock()
+		j.closeFileLocked()
+		j.mu.Unlock()
+	})
 }
 
 func (j *Journal) loop() {
 	defer j.wg.Done()
 	for e := range j.ch {
-		if err := j.ensureFile(e.At); err != nil {
+		// 按「写入时刻」选文件，而不是按请求开始时刻：跨零点还在跑的长请求
+		// 不能让进程在昨天的文件和今天的文件之间来回切。
+		if err := j.ensureFile(time.Now()); err != nil {
 			j.dropped.Add(1)
 			continue
 		}

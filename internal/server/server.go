@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"unionstudio/internal/journal"
@@ -26,11 +27,17 @@ type Server struct {
 	version string
 	web     fs.FS
 	client  *http.Client
+	addr    string
 	restart func()
+
+	restarting atomic.Bool // 防止重复触发重启
 }
 
 // SetRestart 注入自重启动作；不注入时重启接口返回 501。
 func (s *Server) SetRestart(fn func()) { s.restart = fn }
+
+// SetAddr 记录实际监听地址（可能与配置文件里的不同，比如启动时用 -listen 覆盖）。
+func (s *Server) SetAddr(addr string) { s.addr = addr }
 
 // New 构造 Server。web 为内嵌的前端资源。
 func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string, web fs.FS) *Server {
@@ -46,6 +53,9 @@ func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string
 				MaxIdleConns:        64,
 				MaxIdleConnsPerHost: 16,
 				DisableCompression:  true,
+				// 上游连上了却一直不回响应头时，别让这个请求永久占着槽位。
+				// 模型首包一般几十秒，5 分钟对正常请求足够宽松。
+				ResponseHeaderTimeout: 5 * time.Minute,
 			},
 		},
 	}
@@ -126,9 +136,16 @@ const maxBody = 128 << 20 // 128 MiB，足够容纳超长上下文请求
 
 func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody))
+	// 多读 1 字节用来判断是否超限：直接 LimitReader 会把超长请求体截断，
+	// 表现为「缺少 model 字段」这种驴唇不对马嘴的报错。
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "body_read_failed", err.Error())
+		return
+	}
+	if len(body) > maxBody {
+		msg := fmt.Sprintf("请求体超过 %d MiB 上限", maxBody>>20)
+		writeErr(w, http.StatusRequestEntityTooLarge, "body_too_large", msg)
 		return
 	}
 
@@ -178,13 +195,31 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	target := joinTarget(up.BaseURL, r.URL.Path)
 	if target == "" {
-		writeErr(w, http.StatusBadRequest, "bad_path", "无法映射到上游路径: "+r.URL.Path)
+		msg := "无法映射到上游路径: " + r.URL.Path
+		s.record(start, router.Recent{
+			At: start, Model: model, UpstreamID: up.ID, Path: r.URL.Path,
+			Status: http.StatusBadRequest, QueueMS: queueMS,
+			DurationMS: time.Since(start).Milliseconds(), Error: msg,
+		}, journal.Entry{
+			At: start, Model: model, Upstream: up.ID, Method: r.Method, Path: r.URL.Path,
+			Status: http.StatusBadRequest, QueueMS: queueMS,
+			DurationMS: time.Since(start).Milliseconds(), Client: r.RemoteAddr,
+			Error: msg, ReqBody: logReq, ReqTruncated: logReqCut,
+		})
+		writeErr(w, http.StatusBadRequest, "bad_path", msg)
 		return
 	}
 	if r.URL.RawQuery != "" {
 		target += "?" + r.URL.RawQuery
 	}
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, target, bytes.NewReader(body))
+	// 单条请求的总超时（含排队后的上游传输）。0 表示不限，长流式响应靠它兜底。
+	upCtx := r.Context()
+	if up.TimeoutSec > 0 {
+		var cancelTimeout context.CancelFunc
+		upCtx, cancelTimeout = context.WithTimeout(upCtx, time.Duration(up.TimeoutSec)*time.Second)
+		defer cancelTimeout()
+	}
+	req, err := http.NewRequestWithContext(upCtx, r.Method, target, bytes.NewReader(body))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "build_request_failed", err.Error())
 		return
@@ -215,8 +250,10 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 
 	copyHeaders(w.Header(), resp.Header)
+	// 透传时 Transport 关掉了自动解压（DisableCompression），正文就是上游原样的
+	// 压缩字节，因此 Content-Encoding 必须跟着保留，否则客户端拿到压缩数据却没有
+	// 解压标记，直接变成乱码。只删 Content-Length，长度由分块传输重新计算。
 	w.Header().Del("Content-Length")
-	w.Header().Del("Content-Encoding")
 	w.WriteHeader(resp.StatusCode)
 	s.rt.SetStream(flight, strings.Contains(resp.Header.Get("Content-Type"), "event-stream"))
 
@@ -365,14 +402,23 @@ type statusView struct {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.statusView())
+}
+
+// statusView 组装一次完整状态快照。
+func (s *Server) statusView() statusView {
 	msg, at := s.st.LastError()
-	writeJSON(w, http.StatusOK, statusView{
-		Status:        s.rt.Snapshot(s.version),
+	st := s.rt.Snapshot(s.version)
+	if s.addr != "" {
+		st.Listen = s.addr
+	}
+	return statusView{
+		Status:        st,
 		Log:           s.jr.Stats(),
 		ConfigPath:    s.st.Path(),
 		ConfigError:   msg,
 		ConfigErrorAt: at,
-	})
+	}
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -384,6 +430,24 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+
+	send := func() bool {
+		raw, err := json.Marshal(s.statusView())
+		if err != nil {
+			return true
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", raw); err != nil {
+			return false
+		}
+		flusher.Flush()
+		return true
+	}
+
+	// 先推一帧再等 ticker，否则客户端要空等一个周期才看到数据。
+	if !send() {
+		return
+	}
+
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
@@ -391,19 +455,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-tick.C:
-			msg, at := s.st.LastError()
-			raw, err := json.Marshal(statusView{
-				Status:        s.rt.Snapshot(s.version),
-				Log:           s.jr.Stats(),
-				ConfigPath:    s.st.Path(),
-				ConfigError:   msg,
-				ConfigErrorAt: at,
-			})
-			if err != nil {
-				continue
+			if !send() {
+				return
 			}
-			fmt.Fprintf(w, "data: %s\n\n", raw)
-			flusher.Flush()
 		}
 	}
 }
@@ -425,6 +479,11 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "restart_unsupported", "当前进程未启用自重启")
 		return
 	}
+	// 连点两下会起两个看护进程，后一个必然抢不到端口，干脆只认第一次。
+	if !s.restarting.CompareAndSwap(false, true) {
+		writeErr(w, http.StatusConflict, "already_restarting", "重启已经在进行中")
+		return
+	}
 	inflight := len(s.rt.Inflight())
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "inflight": inflight, "delay_sec": 5})
 	if f, ok := w.(http.Flusher); ok {
@@ -438,12 +497,22 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
+	// 全部用指针：只改请求里带了的字段。早先 Log/Recent 用值类型接收，
+	// 漏传 enabled / keep_days 会被当成 false / 0，等于把日志关掉、把清理关掉。
 	var p struct {
-		Listen           *string             `json:"listen"`
-		QueueTimeoutSec  *int                `json:"queue_timeout_sec"`
-		ProbeIntervalSec *int                `json:"probe_interval_sec"`
-		Log              *store.LogConfig    `json:"log"`
-		Recent           *store.RecentConfig `json:"recent"`
+		Listen           *string `json:"listen"`
+		QueueTimeoutSec  *int    `json:"queue_timeout_sec"`
+		ProbeIntervalSec *int    `json:"probe_interval_sec"`
+		Log              *struct {
+			Enabled      *bool   `json:"enabled"`
+			Dir          *string `json:"dir"`
+			MaxBodyBytes *int    `json:"max_body_bytes"`
+			KeepDays     *int    `json:"keep_days"`
+		} `json:"log"`
+		Recent *struct {
+			Enabled *bool `json:"enabled"`
+			Limit   *int  `json:"limit"`
+		} `json:"recent"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&p); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
@@ -452,29 +521,52 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 
 	cur := s.st.Snapshot()
 	oldListen := cur.Listen
+	// 显式传了空值 / 0 时直接拒掉：Replace 会先套默认值，否则「清空 listen」
+	// 会被悄悄改成 127.0.0.1:8080，重启后端口让人一头雾水。
 	if p.Listen != nil {
+		if strings.TrimSpace(*p.Listen) == "" {
+			writeErr(w, http.StatusBadRequest, "invalid_config", "listen 不能为空")
+			return
+		}
 		cur.Listen = *p.Listen
 	}
 	if p.QueueTimeoutSec != nil {
+		if *p.QueueTimeoutSec < 1 {
+			writeErr(w, http.StatusBadRequest, "invalid_config", "queue_timeout_sec 不能小于 1")
+			return
+		}
 		cur.QueueTimeoutSec = *p.QueueTimeoutSec
 	}
 	if p.ProbeIntervalSec != nil {
+		if *p.ProbeIntervalSec < 1 {
+			writeErr(w, http.StatusBadRequest, "invalid_config", "probe_interval_sec 不能小于 1")
+			return
+		}
 		cur.ProbeIntervalSec = *p.ProbeIntervalSec
 	}
 	if p.Log != nil {
-		l := *p.Log
-		// 未提供的子字段沿用当前值：max_body_bytes 为 nil 表示没带这个字段，
-		// 不能当成 0（0 的含义是不截断）。
-		if l.Dir == "" {
-			l.Dir = cur.Log.Dir
+		if p.Log.Enabled != nil {
+			cur.Log.Enabled = *p.Log.Enabled
 		}
-		if l.MaxBodyBytes == nil {
-			l.MaxBodyBytes = cur.Log.MaxBodyBytes
+		if p.Log.Dir != nil {
+			cur.Log.Dir = *p.Log.Dir
 		}
-		cur.Log = l
+		// max_body_bytes 显式 0 表示不截断，必须和「没带这个字段」区分开。
+		if p.Log.MaxBodyBytes != nil {
+			v := *p.Log.MaxBodyBytes
+			cur.Log.MaxBodyBytes = &v
+		}
+		if p.Log.KeepDays != nil {
+			cur.Log.KeepDays = *p.Log.KeepDays
+		}
 	}
 	if p.Recent != nil {
-		cur.Recent = *p.Recent
+		if p.Recent.Enabled != nil {
+			cur.Recent.Enabled = *p.Recent.Enabled
+		}
+		if p.Recent.Limit != nil {
+			cur.Recent.Limit = *p.Recent.Limit
+		}
 	}
 
 	if err := s.st.Replace(cur); err != nil {
@@ -527,6 +619,8 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
 		return
 	}
+	// Put 内部会 trim，这里先 trim 一份，避免回读时用带空格的原值找不到。
+	u.ID = strings.TrimSpace(u.ID)
 	if err := s.st.Put(&u); err != nil {
 		writeErr(w, http.StatusBadRequest, "save_failed", err.Error())
 		return
@@ -543,6 +637,7 @@ func (s *Server) handleDeleteUpstream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "delete_failed", err.Error())
 		return
 	}
+	s.rt.DropUpstream(id) // 顺手清运行态与槽位池，别留在内存里
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
 }
 

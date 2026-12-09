@@ -363,7 +363,7 @@ function render(st) {
     const list = st.recent || [];
     const limit = st.recent_limit || 0;
     $('recentinfo').textContent = limit
-      ? `保留最近 ${limit} 条`
+      ? `保留最近 ${limit} 条（表格最多显示 200 条）`
       : `滚动显示（默认 ${Math.max(list.length, 200)} 条窗口）`;
     $('recent').innerHTML = list.slice(0, 200).map(r => {
       const code = r.status >= 400 ? 'err' : '';
@@ -421,6 +421,7 @@ async function loadCfg() {
 }
 
 async function poll() {
+  if (document.hidden) return; // 页面在后台时不做无谓轮询，切回来立刻补一次
   try {
     const r = await fetch('/api/status');
     render(await r.json());
@@ -649,6 +650,7 @@ $('c_recent').addEventListener('change', () => {
 
 poll();
 setInterval(poll, 2000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 </script>
 </body>
 </html>

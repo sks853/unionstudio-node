@@ -60,7 +60,26 @@ func Watchdog(pid int, addr string, delay time.Duration, args []string) error {
 		return fmt.Errorf("拉起新实例失败: %w", err)
 	}
 	log.Printf("[restart] 已拉起新实例，PID %d，看护结束", cmd.Process.Pid)
+	// 看一眼新实例是否真的开始监听：起不来（端口被占、配置崩了）时至少留下痕迹，
+	// 否则重启就等于「悄悄把服务关掉」。
+	if addr != "" && !waitListening(addr, 20*time.Second) {
+		log.Printf("[restart] 警告：新实例 20 秒内没有在 %s 上监听，请检查进程输出", addr)
+	}
 	return nil
+}
+
+// waitListening 等到监听地址可连接为止。
+func waitListening(addr string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		conn, err := net.DialTimeout("tcp", addr, 300*time.Millisecond)
+		if err == nil {
+			conn.Close()
+			return true
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return false
 }
 
 // Spawn 启动看护进程。调用方拿到 nil 后应当尽快退出，把端口让出来。

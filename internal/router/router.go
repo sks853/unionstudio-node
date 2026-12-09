@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"sync"
@@ -20,6 +21,9 @@ var ErrNoUpstream = errors.New("没有可用上游提供该模型")
 
 // ErrBusy 表示所有候选上游的槽位在等待窗口内都没有空出。
 var ErrBusy = errors.New("槽位已满，排队超时")
+
+// maxModelsBody 是探活响应体的读取上界，防止异常上游把内存打满。
+const maxModelsBody = 8 << 20
 
 // State 是单个上游的运行态。
 type State struct {
@@ -87,7 +91,14 @@ func (p *pool) acquire(ctx context.Context) error {
 		if p.tryAcquire() {
 			return nil
 		}
+		// 必须在锁内再试一次再挂起：release 是「先减 inflight、再加锁关通道」，
+		// 若在两次尝试之间恰好发生一次释放，锁外读取到的会是新通道，
+		// 于是明明有空位却一直等到队列超时（丢失唤醒）。
 		p.mu.Lock()
+		if p.tryAcquire() {
+			p.mu.Unlock()
+			return nil
+		}
 		wake := p.wake
 		p.mu.Unlock()
 		select {
@@ -270,7 +281,10 @@ func (r *Router) Start(ctx context.Context) {
 }
 
 // ProbeAll 对所有上游探活一次。
+// 并发探活：串行时 N 台上游最坏要 N×5 秒，探活周期会被拉长到没有意义。
 func (r *Router) ProbeAll(ctx context.Context) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, probeConcurrency)
 	for _, u := range r.st.Upstreams() {
 		if !u.Enabled {
 			r.mu.Lock()
@@ -282,9 +296,19 @@ func (r *Router) ProbeAll(ctx context.Context) {
 			r.mu.Unlock()
 			continue
 		}
-		r.Probe(ctx, u)
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(u *store.Upstream) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			r.Probe(ctx, u)
+		}(u)
 	}
+	wg.Wait()
 }
+
+// probeConcurrency 是并行探活的最大并发数。
+const probeConcurrency = 8
 
 // Probe 对单个上游探活，并同步槽位容量。
 func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
@@ -375,7 +399,8 @@ func (r *Router) fetchModels(ctx context.Context, u *store.Upstream) ([]string, 
 			ID string `json:"id"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	// 上游返回的模型列表正常只有几 KB，限一个上界避免异常响应把内存吃满。
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxModelsBody)).Decode(&payload); err != nil {
 		return nil, 0, err
 	}
 	out := make([]string, 0, len(payload.Data))
@@ -388,11 +413,12 @@ func (r *Router) fetchModels(ctx context.Context, u *store.Upstream) ([]string, 
 
 // Models 返回聚合后的模型视图。
 func (r *Router) Models() []ModelView {
+	ups := r.st.Snapshot().Upstreams // 先取快照再拿锁，避免在持有 r.mu 时去拿配置锁
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	byModel := map[string]*ModelView{}
-	for _, u := range r.st.Snapshot().Upstreams {
+	for _, u := range ups {
 		if !u.Enabled {
 			continue
 		}
@@ -446,9 +472,10 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 		u *store.Upstream
 		p *pool
 	}
+	ups := r.st.Snapshot().Upstreams // 先取快照，别在持锁时去拿配置锁
 	r.mu.RLock()
 	cands := make([]cand, 0, 4)
-	for _, u := range r.st.Snapshot().Upstreams {
+	for _, u := range ups {
 		if !u.Enabled {
 			continue
 		}
@@ -487,11 +514,33 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 			return c.u, c.p.release, nil
 		}
 	}
-	if err := cands[0].p.acquire(ctx); err != nil {
-		return nil, nil, ErrBusy
+	// 只有一个上游时挂在它的唤醒通道上等待，最省事。
+	if len(cands) == 1 {
+		if err := cands[0].p.acquire(ctx); err != nil {
+			return nil, nil, ErrBusy
+		}
+		return cands[0].u, cands[0].p.release, nil
 	}
-	return cands[0].u, cands[0].p.release, nil
+	// 多个上游时不能只等第一个池的唤醒：其他上游释放槽位不会通知到这里，
+	// 会出现「明明有别的上游空着，却一直等到排队超时」。改为轮流试每一个。
+	tick := time.NewTicker(queuePollInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, nil, ErrBusy
+		case <-tick.C:
+			for _, c := range cands {
+				if c.p.tryAcquire() {
+					return c.u, c.p.release, nil
+				}
+			}
+		}
+	}
 }
+
+// queuePollInterval 是多上游排队时的重试间隔。
+const queuePollInterval = 20 * time.Millisecond
 
 // Record 记录一次已完成请求。是否记录与保留条数由配置里的 recent 段决定。
 func (r *Router) Record(rec Recent) {
@@ -509,6 +558,20 @@ func (r *Router) Record(rec Recent) {
 	r.recent = append(r.recent, rec)
 	if len(r.recent) > limit {
 		r.recent = r.recent[len(r.recent)-limit:]
+	}
+}
+
+// DropUpstream 清掉某个上游的运行态与槽位池。删除上游时调用，
+// 否则这些状态会随配置里已不存在的 ID 一直留在内存里。
+func (r *Router) DropUpstream(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.states, id)
+	prefix := id + "\x00"
+	for key := range r.pools {
+		if len(key) > len(prefix) && key[:len(prefix)] == prefix {
+			delete(r.pools, key)
+		}
 	}
 }
 

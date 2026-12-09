@@ -7,9 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -100,6 +102,7 @@ func main() {
 	rt.ProbeAll(ctx)
 
 	app := server.New(st, rt, jr, version, webFS)
+	app.SetAddr(addr) // 状态页显示真正监听在哪，-listen 覆盖时不会撒谎
 	// 面板里的「重启」：拉起看护进程后立刻退出，不管在飞请求；
 	// 配置已原子落盘，日志队列先冲掉，剩下的由看护进程按原参数拉起新实例。
 	app.SetRestart(func() {
@@ -117,6 +120,8 @@ func main() {
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
 		// 不设 WriteTimeout：流式响应可能持续数分钟。
+		// 空闲长连接给个上界，避免堆积的半开连接一直占着。
+		IdleTimeout: 120 * time.Second,
 	}
 
 	go func() {
@@ -127,8 +132,28 @@ func main() {
 	}()
 
 	log.Printf("UnionStudio %s 启动，监听 %s，配置 %s，日志 %v", version, addr, *configPath, cfg.Log.Enabled)
+	if !isLoopbackAddr(addr) {
+		log.Printf("注意：监听在 %s 不是本机回环地址，而管理接口（改配置、重启、上游密钥）没有鉴权，"+
+			"只应在可信网络里这样部署", addr)
+	}
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("服务退出: %v", err)
 	}
 	log.Print("已停止")
+}
+
+// isLoopbackAddr 判断监听地址是否只对本机开放。
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "" {
+		return false // 空 host 等于监听全部网卡
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
