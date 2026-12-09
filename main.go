@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"unionstudio/internal/journal"
 	"unionstudio/internal/router"
 	"unionstudio/internal/server"
 	"unionstudio/internal/store"
@@ -26,6 +27,9 @@ var (
 	commit    = "none"
 	buildTime = "unknown"
 )
+
+// watchInterval 是配置文件外部改动的轮询间隔。
+const watchInterval = time.Second
 
 func main() {
 	var (
@@ -53,11 +57,27 @@ func main() {
 		addr = *listen
 	}
 	if addr == "" {
-		addr = "127.0.0.1:8080"
+		addr = store.DefaultListen
 	}
+
+	jr, err := journal.Open(cfg.Log.Dir, cfg.Log.MaxBodyBytes, cfg.Log.KeepDays, cfg.Log.Enabled)
+	if err != nil {
+		log.Printf("日志初始化失败（降级为关闭）: %v", err)
+		jr, _ = journal.Open(cfg.Log.Dir, cfg.Log.MaxBodyBytes, cfg.Log.KeepDays, false)
+	}
+	defer jr.Close()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// 配置变化（无论是面板改的还是手改文件的）都会重新配置日志器。
+	st.OnChange(func(c *store.Config, cause error) {
+		if cause != nil {
+			log.Printf("外部配置非法，已回滚: %v", cause)
+		}
+		jr.Configure(c.Log.Enabled, c.Log.Dir, c.Log.MaxBodyBytes, c.Log.KeepDays)
+	})
+	st.Watch(ctx, watchInterval)
 
 	rt := router.New(st)
 	rt.Start(ctx)
@@ -65,7 +85,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           server.New(st, rt, version, webFS).Handler(),
+		Handler:           server.New(st, rt, jr, version, webFS).Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
 		// 不设 WriteTimeout：流式响应可能持续数分钟。
 	}
@@ -77,7 +97,7 @@ func main() {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("UnionStudio %s 启动，监听 %s，配置 %s", version, addr, *configPath)
+	log.Printf("UnionStudio %s 启动，监听 %s，配置 %s，日志 %v", version, addr, *configPath, cfg.Log.Enabled)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("服务退出: %v", err)
 	}

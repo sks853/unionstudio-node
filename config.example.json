@@ -2,12 +2,22 @@
   "listen": "127.0.0.1:8080",
   "queue_timeout_sec": 30,
   "probe_interval_sec": 5,
+  "log": {
+    "enabled": false,
+    "dir": "logs",
+    "max_body_bytes": 65536,
+    "keep_days": 7
+  },
+  "recent": {
+    "enabled": true,
+    "limit": 0
+  },
   "upstreams": [
     {
       "id": "a",
       "name": "A 设备",
       "base_url": "http://192.168.66.39:1234/v1",
-      "api_key": "lm-studio",
+      "api_key": "",
       "slots": 1,
       "timeout_sec": 0,
       "enabled": true
@@ -16,7 +26,7 @@
       "id": "b",
       "name": "B 设备",
       "base_url": "http://172.16.0.189:32111/v1",
-      "api_key": "lm-studio",
+      "api_key": "",
       "slots": 1,
       "timeout_sec": 0,
       "enabled": false

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"unionstudio/internal/journal"
 	"unionstudio/internal/router"
 	"unionstudio/internal/store"
 )
@@ -21,16 +22,18 @@ import (
 type Server struct {
 	st      *store.Store
 	rt      *router.Router
+	jr      *journal.Journal
 	version string
 	web     fs.FS
 	client  *http.Client
 }
 
 // New 构造 Server。web 为内嵌的前端资源。
-func New(st *store.Store, rt *router.Router, version string, web fs.FS) *Server {
+func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string, web fs.FS) *Server {
 	return &Server{
 		st:      st,
 		rt:      rt,
+		jr:      jr,
 		version: version,
 		web:     web,
 		client: &http.Client{
@@ -55,11 +58,12 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
+	mux.HandleFunc("GET /api/config", s.handleGetConfig)
+	mux.HandleFunc("POST /api/config", s.handlePostConfig)
 	mux.HandleFunc("GET /api/upstreams", s.handleListUpstreams)
 	mux.HandleFunc("POST /api/upstreams", s.handlePutUpstream)
 	mux.HandleFunc("DELETE /api/upstreams/{id}", s.handleDeleteUpstream)
 	mux.HandleFunc("POST /api/upstreams/{id}/probe", s.handleProbe)
-	mux.HandleFunc("POST /api/runtime", s.handleRuntime)
 
 	mux.HandleFunc("GET /", s.handleIndex)
 	return mux
@@ -68,13 +72,13 @@ func (s *Server) Handler() http.Handler {
 // ---------- 聚合模型 ----------
 
 type modelObj struct {
-	ID                string   `json:"id"`
-	Object            string   `json:"object"`
-	Created           int64    `json:"created"`
-	OwnedBy           string   `json:"owned_by"`
-	UnionConcurrency  int      `json:"x_union_concurrency"`
-	UnionUpstreams    []string `json:"x_union_upstreams"`
-	UnionInflight     int      `json:"x_union_inflight"`
+	ID               string   `json:"id"`
+	Object           string   `json:"object"`
+	Created          int64    `json:"created"`
+	OwnedBy          string   `json:"owned_by"`
+	UnionConcurrency int      `json:"x_union_concurrency"`
+	UnionUpstreams   []string `json:"x_union_upstreams"`
+	UnionInflight    int      `json:"x_union_inflight"`
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -133,18 +137,25 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	if queue <= 0 {
 		queue = 30 * time.Second
 	}
+	qStart := time.Now()
 	qctx, cancel := context.WithTimeout(r.Context(), queue)
 	up, release, err := s.rt.Acquire(qctx, model)
 	cancel()
+	queueMS := time.Since(qStart).Milliseconds()
 	if err != nil {
 		code, kind, msg := http.StatusServiceUnavailable, "no_upstream", err.Error()
 		if err == router.ErrBusy {
 			code, kind = http.StatusTooManyRequests, "slots_exhausted"
 			msg = fmt.Sprintf("模型 %s 的所有槽位在 %s 内未空出", model, queue)
 		}
-		s.rt.Record(router.Recent{
-			At: start, Model: model, Path: r.URL.Path, Status: code,
+		s.record(start, router.Recent{
+			At: start, Model: model, Path: r.URL.Path, Status: code, QueueMS: queueMS,
 			DurationMS: time.Since(start).Milliseconds(), Error: msg,
+		}, journal.Entry{
+			At: start, Model: model, Method: r.Method, Path: r.URL.Path, Status: code,
+			QueueMS: queueMS, DurationMS: time.Since(start).Milliseconds(),
+			Client: r.RemoteAddr, Error: msg,
+			ReqBody: s.bodyForLog(body),
 		})
 		writeErr(w, code, kind, msg)
 		return
@@ -174,11 +185,16 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		rec := router.Recent{
+		s.record(start, router.Recent{
 			At: start, Model: model, UpstreamID: up.ID, Path: r.URL.Path,
-			Status: http.StatusBadGateway, DurationMS: time.Since(start).Milliseconds(), Error: err.Error(),
-		}
-		s.rt.Record(rec)
+			Status: http.StatusBadGateway, QueueMS: queueMS,
+			DurationMS: time.Since(start).Milliseconds(), Error: err.Error(),
+		}, journal.Entry{
+			At: start, Model: model, Upstream: up.ID, Method: r.Method, Path: r.URL.Path,
+			Status: http.StatusBadGateway, QueueMS: queueMS,
+			DurationMS: time.Since(start).Milliseconds(), Client: r.RemoteAddr,
+			Error: err.Error(), ReqBody: s.bodyForLog(body),
+		})
 		writeErr(w, http.StatusBadGateway, "upstream_error", fmt.Sprintf("%s: %v", up.ID, err))
 		return
 	}
@@ -189,6 +205,14 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Del("Content-Encoding")
 	w.WriteHeader(resp.StatusCode)
 
+	logOn := s.jr.Enabled()
+	maxCapture := s.jr.MaxBody()
+	var captured []byte
+	truncated := false
+	if logOn && maxCapture > 0 {
+		captured = make([]byte, 0, 4096)
+	}
+
 	flusher, _ := w.(http.Flusher)
 	buf := make([]byte, 32<<10)
 	var written int64
@@ -197,12 +221,22 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
 			if _, werr := w.Write(buf[:n]); werr != nil {
+				truncated = true
 				break
 			}
 			if ttft < 0 {
 				ttft = time.Since(start).Milliseconds()
 			}
 			written += int64(n)
+			if logOn && maxCapture > 0 && len(captured) < maxCapture {
+				room := maxCapture - len(captured)
+				if n <= room {
+					captured = append(captured, buf[:n]...)
+				} else {
+					captured = append(captured, buf[:room]...)
+					truncated = true
+				}
+			}
 			if flusher != nil {
 				flusher.Flush()
 			}
@@ -213,22 +247,39 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	isStream := strings.Contains(resp.Header.Get("Content-Type"), "event-stream")
+	entry := journal.Entry{
+		At: start, Model: model, Upstream: up.ID, Method: r.Method, Path: r.URL.Path,
+		Status: resp.StatusCode, QueueMS: queueMS, TTFTms: ttft,
+		DurationMS: time.Since(start).Milliseconds(), Bytes: written, Stream: isStream,
+		Client: r.RemoteAddr, ReqBody: s.bodyForLog(body), Truncated: truncated,
+	}
+	if logOn {
+		entry.RespBody = string(captured)
+	}
 	s.rt.Record(router.Recent{
 		At: start, Model: model, UpstreamID: up.ID, Path: r.URL.Path,
-		Status: resp.StatusCode, TTFTms: ttft, DurationMS: time.Since(start).Milliseconds(),
+		Status: resp.StatusCode, QueueMS: queueMS, TTFTms: ttft, DurationMS: entry.DurationMS,
 		Bytes: written, Stream: isStream,
 	})
+	s.jr.Record(entry)
 }
 
-// extractModel 从请求体里取出 model 字段，不做完整反序列化以节省长请求的开销。
-func extractModel(body []byte) string {
-	var probe struct {
-		Model string `json:"model"`
-	}
-	if err := json.Unmarshal(body, &probe); err != nil {
+// record 同时写入内存环形与日志文件。
+func (s *Server) record(start time.Time, rec router.Recent, entry journal.Entry) {
+	s.rt.Record(rec)
+	s.jr.Record(entry)
+}
+
+// bodyForLog 在日志关闭时不做任何拷贝，避免无谓分配。
+func (s *Server) bodyForLog(body []byte) string {
+	if !s.jr.Enabled() {
 		return ""
 	}
-	return strings.TrimSpace(probe.Model)
+	max := s.jr.MaxBody()
+	if max <= 0 || len(body) <= max {
+		return string(body)
+	}
+	return string(body[:max])
 }
 
 // joinTarget 把对外路径拼到上游 base_url 上。
@@ -254,10 +305,37 @@ func joinTarget(base, path string) string {
 	return base + path
 }
 
+// extractModel 从请求体里取出 model 字段，不做完整反序列化以节省长请求的开销。
+func extractModel(body []byte) string {
+	var probe struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(probe.Model)
+}
+
 // ---------- 管理接口 ----------
 
+// statusView 是 /api/status 的完整载荷。
+type statusView struct {
+	router.Status
+	Log           journal.Stats `json:"log"`
+	ConfigPath    string        `json:"config_path"`
+	ConfigError   string        `json:"config_error"`
+	ConfigErrorAt time.Time     `json:"config_error_at"`
+}
+
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.rt.Snapshot(s.version))
+	msg, at := s.st.LastError()
+	writeJSON(w, http.StatusOK, statusView{
+		Status:        s.rt.Snapshot(s.version),
+		Log:           s.jr.Stats(),
+		ConfigPath:    s.st.Path(),
+		ConfigError:   msg,
+		ConfigErrorAt: at,
+	})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -276,7 +354,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-tick.C:
-			raw, err := json.Marshal(s.rt.Snapshot(s.version))
+			msg, at := s.st.LastError()
+			raw, err := json.Marshal(statusView{
+				Status:        s.rt.Snapshot(s.version),
+				Log:           s.jr.Stats(),
+				ConfigPath:    s.st.Path(),
+				ConfigError:   msg,
+				ConfigErrorAt: at,
+			})
 			if err != nil {
 				continue
 			}
@@ -284,6 +369,60 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 	}
+}
+
+func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
+	msg, at := s.st.LastError()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":         s.st.Snapshot(),
+		"path":           s.st.Path(),
+		"config_error":   msg,
+		"config_error_at": at,
+	})
+}
+
+func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
+	var p struct {
+		Listen           *string             `json:"listen"`
+		QueueTimeoutSec  *int                `json:"queue_timeout_sec"`
+		ProbeIntervalSec *int                `json:"probe_interval_sec"`
+		Log              *store.LogConfig    `json:"log"`
+		Recent           *store.RecentConfig `json:"recent"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&p); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+
+	cur := s.st.Snapshot()
+	oldListen := cur.Listen
+	if p.Listen != nil {
+		cur.Listen = *p.Listen
+	}
+	if p.QueueTimeoutSec != nil {
+		cur.QueueTimeoutSec = *p.QueueTimeoutSec
+	}
+	if p.ProbeIntervalSec != nil {
+		cur.ProbeIntervalSec = *p.ProbeIntervalSec
+	}
+	if p.Log != nil {
+		cur.Log = *p.Log
+	}
+	if p.Recent != nil {
+		cur.Recent = *p.Recent
+	}
+
+	if err := s.st.Replace(cur); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid_config", err.Error())
+		return
+	}
+	next := s.st.Snapshot()
+	s.jr.Configure(next.Log.Enabled, next.Log.Dir, next.Log.MaxBodyBytes, next.Log.KeepDays)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"config":           next,
+		"restart_required": next.Listen != oldListen,
+	})
 }
 
 func (s *Server) handleListUpstreams(w http.ResponseWriter, r *http.Request) {
@@ -333,23 +472,6 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, v)
 			return
 		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleRuntime(w http.ResponseWriter, r *http.Request) {
-	var p struct {
-		Listen           string `json:"listen"`
-		QueueTimeoutSec  int    `json:"queue_timeout_sec"`
-		ProbeIntervalSec int    `json:"probe_interval_sec"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&p); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
-		return
-	}
-	if err := s.st.SetRuntime("", p.QueueTimeoutSec, p.ProbeIntervalSec); err != nil {
-		writeErr(w, http.StatusBadRequest, "save_failed", err.Error())
-		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

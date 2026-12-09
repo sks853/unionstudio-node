@@ -92,6 +92,7 @@ type Recent struct {
 	UpstreamID string    `json:"upstream_id"`
 	Path       string    `json:"path"`
 	Status     int       `json:"status"`
+	QueueMS    int64     `json:"queue_ms"`
 	TTFTms     int64     `json:"ttft_ms"`
 	DurationMS int64     `json:"duration_ms"`
 	Bytes      int64     `json:"bytes"`
@@ -351,14 +352,22 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 	return cands[0].u, cands[0].p.release, nil
 }
 
-// Record 记录一次请求，保留最近 200 条。
+// Record 记录一次请求。是否记录与保留条数由配置里的 recent 段决定。
 func (r *Router) Record(rec Recent) {
 	r.reqTotal.Add(1)
+	rc := r.st.Snapshot().Recent
+	if !rc.Enabled {
+		return
+	}
+	limit := rc.Limit
+	if limit <= 0 {
+		limit = store.DefaultRecentLimit
+	}
 	r.logMu.Lock()
 	defer r.logMu.Unlock()
 	r.recent = append(r.recent, rec)
-	if len(r.recent) > 200 {
-		r.recent = r.recent[len(r.recent)-200:]
+	if len(r.recent) > limit {
+		r.recent = r.recent[len(r.recent)-limit:]
 	}
 }
 
@@ -369,13 +378,15 @@ func (r *Router) Metrics() (total int64, uptime time.Duration) {
 
 // Status 生成给前端用的完整快照。
 type Status struct {
-	Version   string         `json:"version"`
-	Listen    string         `json:"listen"`
-	UptimeSec int64          `json:"uptime_sec"`
-	Requests  int64          `json:"requests_total"`
-	Upstreams []UpstreamView `json:"upstreams"`
-	Models    []ModelView    `json:"models"`
-	Recent    []Recent       `json:"recent"`
+	Version       string         `json:"version"`
+	Listen        string         `json:"listen"`
+	UptimeSec     int64          `json:"uptime_sec"`
+	Requests      int64          `json:"requests_total"`
+	RecentEnabled bool           `json:"recent_enabled"`
+	RecentLimit   int            `json:"recent_limit"`
+	Upstreams     []UpstreamView `json:"upstreams"`
+	Models        []ModelView    `json:"models"`
+	Recent        []Recent       `json:"recent"`
 }
 
 // UpstreamView 是上游的运行态快照。
@@ -414,25 +425,35 @@ func (r *Router) Snapshot(version string) Status {
 	}
 	r.mu.RUnlock()
 
-	r.logMu.Lock()
-	recent := append([]Recent{}, r.recent...)
-	r.logMu.Unlock()
-	// 最新的在前
-	for i, j := 0, len(recent)-1; i < j; i, j = i+1, j-1 {
-		recent[i], recent[j] = recent[j], recent[i]
-	}
-	if len(recent) > 50 {
-		recent = recent[:50]
+	recent := []Recent{}
+	if cfg.Recent.Enabled {
+		r.logMu.Lock()
+		recent = append(recent, r.recent...)
+		r.logMu.Unlock()
+		// 最新的在前
+		for i, j := 0, len(recent)-1; i < j; i, j = i+1, j-1 {
+			recent[i], recent[j] = recent[j], recent[i]
+		}
+		// 单次下发给页面的条数上限，避免高频请求把页面拖死。
+		if len(recent) > StatusRecentCap {
+			recent = recent[:StatusRecentCap]
+		}
 	}
 
+	limit := cfg.Recent.Limit
 	total, uptime := r.Metrics()
 	return Status{
-		Version:   version,
-		Listen:    cfg.Listen,
-		UptimeSec: int64(uptime.Seconds()),
-		Requests:  total,
-		Upstreams: views,
-		Models:    models,
-		Recent:    recent,
+		Version:       version,
+		Listen:        cfg.Listen,
+		UptimeSec:     int64(uptime.Seconds()),
+		Requests:      total,
+		RecentEnabled: cfg.Recent.Enabled,
+		RecentLimit:   limit,
+		Upstreams:     views,
+		Models:        models,
+		Recent:        recent,
 	}
 }
+
+// StatusRecentCap 是单次 /api/status 下发的最多请求条数。
+const StatusRecentCap = 200

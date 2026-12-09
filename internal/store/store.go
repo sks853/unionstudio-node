@@ -1,15 +1,25 @@
-// Package store 负责上游注册表的定义与持久化。
-// 配置以单个 JSON 文件保存，写入采用临时文件 + 重命名，避免半截文件。
+// Package store 负责配置的定义、校验、持久化与热加载。
+//
+// 设计要点：
+//  1. 所有可调参数都固化在同一个 JSON 文件里，任何改动立即落盘；
+//  2. 外部改动文件也会被监听并热应用；
+//  3. 始终保留上一份合法配置作为缓存，外部改动非法时自动回滚到它。
 package store
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Upstream struct {
@@ -21,36 +31,190 @@ type Upstream struct {
 	Enabled    bool   `json:"enabled"`
 }
 
+// LogConfig 控制请求日志的落盘行为。
+type LogConfig struct {
+	Enabled      bool   `json:"enabled"`        // 关闭时不采集请求/响应正文，几乎零开销
+	Dir          string `json:"dir"`            // 日志目录，相对路径按进程工作目录解析
+	MaxBodyBytes int    `json:"max_body_bytes"` // 单条记录里请求/响应正文各自的最大字节数
+	KeepDays     int    `json:"keep_days"`      // 日志保留天数，0 表示不清理
+}
+
+// RecentConfig 控制内存里的「最近请求」环形缓冲。
+type RecentConfig struct {
+	Enabled bool `json:"enabled"` // 关闭后既不记录也不下发，页面不再渲染该面板
+	Limit   int  `json:"limit"`   // 保留条数，0 表示使用默认滚动窗口
+}
+
 // Config 是落盘的完整配置。
 type Config struct {
-	Listen           string      `json:"listen"`
-	QueueTimeoutSec  int         `json:"queue_timeout_sec"`  // 槽位全满时最多排队多久
-	ProbeIntervalSec int         `json:"probe_interval_sec"` // 探活间隔
-	Upstreams        []*Upstream `json:"upstreams"`
+	Listen           string       `json:"listen"`
+	QueueTimeoutSec  int          `json:"queue_timeout_sec"`  // 槽位全满时最多排队多久
+	ProbeIntervalSec int          `json:"probe_interval_sec"` // 探活间隔
+	Log              LogConfig    `json:"log"`
+	Recent           RecentConfig `json:"recent"`
+	Upstreams        []*Upstream  `json:"upstreams"`
 }
+
+// 常量约束，校验与前端提示共用。
+const (
+	DefaultListen        = "127.0.0.1:8080"
+	DefaultQueueTimeout  = 30
+	DefaultProbeInterval = 5
+	DefaultMaxBodyBytes  = 64 << 10
+	DefaultRecentLimit   = 200
+	MaxRecentLimit       = 20000
+	MaxBodyBytesLimit    = 16 << 20
+)
 
 // Default 返回一份空配置的默认值。
 func Default() *Config {
 	return &Config{
-		Listen:           "127.0.0.1:8080",
-		QueueTimeoutSec:  30,
-		ProbeIntervalSec: 5,
+		Listen:           DefaultListen,
+		QueueTimeoutSec:  DefaultQueueTimeout,
+		ProbeIntervalSec: DefaultProbeInterval,
 		Upstreams:        []*Upstream{},
+		Log: LogConfig{
+			Enabled:      false,
+			Dir:          "logs",
+			MaxBodyBytes: DefaultMaxBodyBytes,
+			KeepDays:     7,
+		},
+		Recent: RecentConfig{
+			Enabled: true,
+			Limit:   0,
+		},
+	}
+}
+
+// ApplyDefaults 补齐缺失字段，让老配置文件能平滑升级。
+func ApplyDefaults(c *Config) {
+	if c.Listen == "" {
+		c.Listen = DefaultListen
+	}
+	if c.QueueTimeoutSec <= 0 {
+		c.QueueTimeoutSec = DefaultQueueTimeout
+	}
+	if c.ProbeIntervalSec <= 0 {
+		c.ProbeIntervalSec = DefaultProbeInterval
+	}
+	if c.Log.Dir == "" {
+		c.Log.Dir = "logs"
+	}
+	if c.Log.MaxBodyBytes <= 0 {
+		c.Log.MaxBodyBytes = DefaultMaxBodyBytes
+	}
+	if c.Recent.Limit < 0 {
+		c.Recent.Limit = 0
+	}
+	if c.Upstreams == nil {
+		c.Upstreams = []*Upstream{}
+	}
+	for _, u := range c.Upstreams {
+		if u != nil {
+			normalizeUpstream(u)
+		}
+	}
+}
+
+// Validate 检查整份配置是否合法。
+func Validate(c *Config) error {
+	if err := validateListen(c.Listen); err != nil {
+		return err
+	}
+	if c.QueueTimeoutSec < 1 || c.QueueTimeoutSec > 3600 {
+		return fmt.Errorf("queue_timeout_sec 必须在 1..3600 之间，当前 %d", c.QueueTimeoutSec)
+	}
+	if c.ProbeIntervalSec < 1 || c.ProbeIntervalSec > 3600 {
+		return fmt.Errorf("probe_interval_sec 必须在 1..3600 之间，当前 %d", c.ProbeIntervalSec)
+	}
+	if c.Log.Enabled && strings.TrimSpace(c.Log.Dir) == "" {
+		return errors.New("开启日志时 log.dir 不能为空")
+	}
+	if c.Log.MaxBodyBytes < 0 || c.Log.MaxBodyBytes > MaxBodyBytesLimit {
+		return fmt.Errorf("log.max_body_bytes 必须在 0..%d 之间，当前 %d", MaxBodyBytesLimit, c.Log.MaxBodyBytes)
+	}
+	if c.Log.KeepDays < 0 || c.Log.KeepDays > 3650 {
+		return fmt.Errorf("log.keep_days 必须在 0..3650 之间，当前 %d", c.Log.KeepDays)
+	}
+	if c.Recent.Limit < 0 || c.Recent.Limit > MaxRecentLimit {
+		return fmt.Errorf("recent.limit 必须在 0..%d 之间，当前 %d", MaxRecentLimit, c.Recent.Limit)
+	}
+	seen := map[string]bool{}
+	for i, u := range c.Upstreams {
+		if u == nil {
+			return fmt.Errorf("upstreams[%d] 为空", i)
+		}
+		if err := validateUpstream(u); err != nil {
+			return fmt.Errorf("upstreams[%d]: %w", i, err)
+		}
+		if seen[u.ID] {
+			return fmt.Errorf("上游 id 重复: %s", u.ID)
+		}
+		seen[u.ID] = true
+	}
+	return nil
+}
+
+func validateListen(v string) error {
+	_, port, err := net.SplitHostPort(strings.TrimSpace(v))
+	if err != nil {
+		return fmt.Errorf("listen 不是合法的 host:port: %q", v)
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return fmt.Errorf("listen 端口非法: %q", port)
+	}
+	return nil
+}
+
+func validateUpstream(u *Upstream) error {
+	if strings.TrimSpace(u.ID) == "" {
+		return errors.New("id 不能为空")
+	}
+	if !strings.HasPrefix(u.BaseURL, "http://") && !strings.HasPrefix(u.BaseURL, "https://") {
+		return fmt.Errorf("base_url 必须以 http:// 或 https:// 开头: %q", u.BaseURL)
+	}
+	if u.Slots < 1 || u.Slots > 64 {
+		return fmt.Errorf("slots 必须在 1..64 之间，当前 %d", u.Slots)
+	}
+	if u.TimeoutSec < 0 || u.TimeoutSec > 3600 {
+		return fmt.Errorf("timeout_sec 必须在 0..3600 之间，当前 %d", u.TimeoutSec)
+	}
+	return nil
+}
+
+func normalizeUpstream(u *Upstream) {
+	u.ID = strings.TrimSpace(u.ID)
+	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
+	if u.Slots < 1 {
+		u.Slots = 1
+	}
+	if u.Name == "" {
+		u.Name = u.ID
 	}
 }
 
 // Store 持有内存中的配置，并在改动后落盘。
 type Store struct {
-	mu   sync.RWMutex
-	path string
-	cfg  *Config
+	mu        sync.RWMutex
+	path      string
+	cfg       *Config
+	lastValid *Config  // 配置缓存：上一份通过校验的配置
+	fileHash  [32]byte // 最近一次读写的内容指纹，用来识别自身写入与外部改动
+	lastErr   string
+	lastErrAt time.Time
+
+	listeners []func(*Config, error)
 }
 
-// Load 读取配置；文件不存在时返回默认配置（不落盘）。
+// Load 读取配置；文件不存在时写入一份默认配置。
 func Load(path string) (*Store, error) {
-	s := &Store{path: path, cfg: Default()}
+	s := &Store{path: path, cfg: Default(), lastValid: Default()}
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		if err := s.saveLocked(); err != nil {
+			return nil, err
+		}
 		return s, nil
 	}
 	if err != nil {
@@ -60,7 +224,13 @@ func Load(path string) (*Store, error) {
 	if err := json.Unmarshal(raw, cfg); err != nil {
 		return nil, fmt.Errorf("配置解析失败: %w", err)
 	}
+	ApplyDefaults(cfg)
+	if err := Validate(cfg); err != nil {
+		return nil, fmt.Errorf("配置校验失败: %w", err)
+	}
 	s.cfg = cfg
+	s.lastValid = clone(cfg)
+	s.fileHash = sha256.Sum256(raw)
 	return s, nil
 }
 
@@ -71,13 +241,7 @@ func (s *Store) Path() string { return s.path }
 func (s *Store) Snapshot() *Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := *s.cfg
-	out.Upstreams = make([]*Upstream, 0, len(s.cfg.Upstreams))
-	for _, u := range s.cfg.Upstreams {
-		cp := *u
-		out.Upstreams = append(out.Upstreams, &cp)
-	}
-	return &out
+	return clone(s.cfg)
 }
 
 // Upstreams 返回上游列表的拷贝。
@@ -96,21 +260,35 @@ func (s *Store) Get(id string) (*Upstream, bool) {
 	return nil, false
 }
 
+// LastError 返回最近一次被拒绝的外部改动。
+func (s *Store) LastError() (string, time.Time) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.lastErr, s.lastErrAt
+}
+
+// OnChange 注册配置变更回调，会在热加载成功或回滚后触发。
+func (s *Store) OnChange(fn func(*Config, error)) {
+	s.mu.Lock()
+	s.listeners = append(s.listeners, fn)
+	s.mu.Unlock()
+}
+
 // Put 新增或按 id 覆盖一个上游，并落盘。
 func (s *Store) Put(u *Upstream) error {
-	if err := normalize(u); err != nil {
+	cp := *u
+	normalizeUpstream(&cp)
+	if err := validateUpstream(&cp); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, old := range s.cfg.Upstreams {
-		if old.ID == u.ID {
-			cp := *u
+		if old.ID == cp.ID {
 			s.cfg.Upstreams[i] = &cp
 			return s.saveLocked()
 		}
 	}
-	cp := *u
 	s.cfg.Upstreams = append(s.cfg.Upstreams, &cp)
 	return s.saveLocked()
 }
@@ -135,20 +313,32 @@ func (s *Store) Delete(id string) error {
 	return s.saveLocked()
 }
 
-// SetRuntime 更新运行期参数（监听地址、排队与探活间隔）并落盘。
-func (s *Store) SetRuntime(listen string, queueTimeout, probeInterval int) error {
+// Replace 用一份新配置整体替换当前配置，校验通过后落盘。
+func (s *Store) Replace(cfg *Config) error {
+	next := clone(cfg)
+	ApplyDefaults(next)
+	if err := Validate(next); err != nil {
+		return err
+	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if listen != "" {
-		s.cfg.Listen = listen
+	s.cfg = next
+	err := s.saveLocked()
+	s.mu.Unlock()
+	if err != nil {
+		return err
 	}
-	if queueTimeout > 0 {
-		s.cfg.QueueTimeoutSec = queueTimeout
+	s.fire(next)
+	return nil
+}
+
+// fire 通知所有监听者，回调在锁外执行。
+func (s *Store) fire(c *Config) {
+	s.mu.RLock()
+	ls := append([]func(*Config, error){}, s.listeners...)
+	s.mu.RUnlock()
+	for _, fn := range ls {
+		fn(clone(c), nil)
 	}
-	if probeInterval > 0 {
-		s.cfg.ProbeIntervalSec = probeInterval
-	}
-	return s.saveLocked()
 }
 
 func (s *Store) saveLocked() error {
@@ -156,6 +346,7 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
+	raw = append(raw, '\n')
 	if dir := filepath.Dir(s.path); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -165,26 +356,122 @@ func (s *Store) saveLocked() error {
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, s.path)
+	if err := os.Rename(tmp, s.path); err != nil {
+		return err
+	}
+	s.fileHash = sha256.Sum256(raw)
+	s.lastValid = clone(s.cfg)
+	// 自己成功写盘后，之前的非法改动告警就算处理完了。
+	s.lastErr = ""
+	s.lastErrAt = time.Time{}
+	return nil
 }
 
-func normalize(u *Upstream) error {
-	u.ID = strings.TrimSpace(u.ID)
-	if u.ID == "" {
-		return errors.New("id 不能为空")
+// Watch 开始监听配置文件的外部改动。interval 为轮询间隔。
+func (s *Store) Watch(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Second
 	}
-	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
-	if u.BaseURL == "" {
-		return errors.New("base_url 不能为空")
+	go func() {
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.reloadIfChanged()
+			}
+		}
+	}()
+}
+
+func (s *Store) reloadIfChanged() {
+	raw, err := os.ReadFile(s.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			s.reject(errors.New("配置文件被删除"))
+		}
+		return
 	}
-	if !strings.HasPrefix(u.BaseURL, "http://") && !strings.HasPrefix(u.BaseURL, "https://") {
-		return errors.New("base_url 必须以 http:// 或 https:// 开头")
+	h := sha256.Sum256(raw)
+	s.mu.RLock()
+	same := h == s.fileHash
+	s.mu.RUnlock()
+	if same {
+		return
 	}
-	if u.Slots < 1 {
-		u.Slots = 1
+
+	next := Default()
+	if err := json.Unmarshal(raw, next); err != nil {
+		s.reject(fmt.Errorf("配置语法错误: %w", err))
+		return
 	}
-	if u.Name == "" {
-		u.Name = u.ID
+	ApplyDefaults(next)
+	if err := Validate(next); err != nil {
+		s.reject(err)
+		return
 	}
-	return nil
+
+	s.mu.Lock()
+	s.cfg = next
+	s.lastValid = clone(next)
+	s.fileHash = h
+	s.lastErr = ""
+	s.lastErrAt = time.Time{}
+	listeners := append([]func(*Config, error){}, s.listeners...)
+	s.mu.Unlock()
+
+	log.Printf("[配置] 外部改动已生效")
+	for _, fn := range listeners {
+		fn(clone(next), nil)
+	}
+}
+
+// reject 丢弃非法的外部改动，并把文件写回上一份合法配置。
+func (s *Store) reject(cause error) {
+	s.mu.Lock()
+	restore := clone(s.lastValid)
+	raw, err := json.MarshalIndent(restore, "", "  ")
+	if err != nil {
+		s.mu.Unlock()
+		return
+	}
+	raw = append(raw, '\n')
+	s.cfg = restore
+	s.fileHash = sha256.Sum256(raw)
+	s.lastErr = cause.Error()
+	s.lastErrAt = time.Now()
+	listeners := append([]func(*Config, error){}, s.listeners...)
+	s.mu.Unlock()
+
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
+		return
+	}
+	if err := os.Rename(tmp, s.path); err != nil {
+		log.Printf("[配置] 非法改动已拒绝（%v），但回写失败: %v", cause, err)
+		return
+	}
+	log.Printf("[配置] 非法改动已拒绝（%v），已回滚到上一份合法配置", cause)
+	for _, fn := range listeners {
+		fn(clone(restore), cause)
+	}
+}
+
+func clone(c *Config) *Config {
+	if c == nil {
+		return Default()
+	}
+	out := *c
+	out.Upstreams = make([]*Upstream, 0, len(c.Upstreams))
+	for _, u := range c.Upstreams {
+		if u == nil {
+			continue
+		}
+		cp := *u
+		out.Upstreams = append(out.Upstreams, &cp)
+	}
+	return &out
 }

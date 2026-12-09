@@ -43,11 +43,16 @@
                border-radius:6px;padding:6px 8px;font-size:12px;width:100%}
   .form{display:grid;grid-template-columns:1.1fr 1fr 2.4fr 1.4fr .6fr .7fr auto;
         gap:8px;padding:12px 14px;align-items:end}
+  .form2{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:12px 14px;align-items:end}
   .form label{display:block;color:var(--dim);font-size:11px;margin-bottom:4px}
   .empty{padding:14px;color:var(--dim)}
   .err{color:var(--err)}
+  .warn{color:var(--warn)}
   .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
   .hint{color:var(--dim);font-size:11px;padding:8px 14px;border-top:1px solid var(--line)}
+  .banner{margin:0 20px;margin-top:16px;padding:9px 12px;border-radius:6px;
+          background:rgba(210,153,34,.12);border:1px solid var(--warn);color:var(--warn);font-size:12px}
+  .hidden{display:none !important}
 </style>
 </head>
 <body>
@@ -57,8 +62,11 @@
   <span class="meta">运行 <b id="uptime">-</b></span>
   <span class="meta">监听 <b id="listen">-</b></span>
   <span class="meta">累计请求 <b id="total">-</b></span>
+  <span class="meta">日志 <b id="logstate">-</b></span>
   <span class="meta" id="conn" style="margin-left:auto">连接中…</span>
 </header>
+
+<div id="cfgbad" class="banner hidden"></div>
 
 <main>
   <section>
@@ -93,14 +101,36 @@
   </section>
 
   <section>
-    <h2>最近请求</h2>
+    <h2>运行参数</h2>
+    <div class="form2">
+      <div><label>排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
+      <div><label>探活间隔（秒）</label><input id="c_probe" type="number" min="1" max="3600" /></div>
+      <div><label>请求日志</label><select id="c_log">
+        <option value="0">关闭（零开销）</option><option value="1">开启（记录完整请求与响应）</option>
+      </select></div>
+      <div><label>日志目录</label><input id="c_logdir" placeholder="logs" /></div>
+      <div><label>单条正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" /></div>
+      <div><label>日志保留天数（0=不清理）</label><input id="c_logdays" type="number" min="0" max="3650" /></div>
+      <div><label>最近请求面板</label><select id="c_recent">
+        <option value="1">显示</option><option value="0">隐藏（不记录，降低开销）</option>
+      </select></div>
+      <div><label>保留条数（0=默认滚动）</label><input id="c_recentlimit" type="number" min="0" max="20000" /></div>
+      <div><button onclick="saveCfg()">保存运行参数</button></div>
+      <div style="color:var(--dim);font-size:11px;line-height:1.4">改动立即写入配置文件并热生效；<span class="mono">listen</span> 需重启。</div>
+    </div>
+    <div class="hint" id="cfghint"></div>
+  </section>
+
+  <section id="recentSec">
+    <h2><span>最近请求</span><span id="recentinfo" style="text-transform:none;font-weight:400"></span></h2>
     <table>
       <thead><tr>
         <th>时间</th><th>模型</th><th>上游</th><th>路径</th>
-        <th class="num">状态</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
+        <th class="num">状态</th><th class="num">排队</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
       </tr></thead>
       <tbody id="recent"></tbody>
     </table>
+    <div class="hint" id="recenthint"></div>
   </section>
 </main>
 
@@ -117,11 +147,19 @@ const fmtTime = iso => {
   return isNaN(d) ? '-' : d.toLocaleTimeString('zh-CN', {hour12:false});
 };
 
+let cfgLoaded = false;
+
 function render(st) {
   $('ver').textContent = st.version;
   $('uptime').textContent = fmtDur(st.uptime_sec);
   $('listen').textContent = st.listen;
   $('total').textContent = st.requests_total;
+
+  const lg = st.log || {};
+  $('logstate').textContent = lg.enabled
+    ? `开启 · ${lg.written || 0} 条`
+    : '关闭';
+  $('logstate').className = lg.enabled ? 'ok' : '';
 
   $('ups').innerHTML = (st.upstreams || []).map(u => {
     const dot = !u.enabled ? 'idle' : (u.healthy ? 'ok' : 'bad');
@@ -159,18 +197,70 @@ function render(st) {
   $('q').textContent = (st.models || []).length
     ? `${st.models.length} 个模型，总槽位 ${st.models.reduce((a, m) => a + m.concurrency, 0)}` : '';
 
-  $('recent').innerHTML = (st.recent || []).map(r => {
-    const code = r.status >= 500 ? 'err' : (r.status >= 400 ? '' : '');
-    return `<tr>
-      <td class="mono">${fmtTime(r.at)}</td>
-      <td>${esc(r.model)}</td>
-      <td>${esc(r.upstream_id || '-')}</td>
-      <td class="mono">${esc(r.path)}${r.stream ? ' <span class="tag">SSE</span>' : ''}</td>
-      <td class="num ${code}">${r.status}</td>
-      <td class="num">${r.ttft_ms >= 0 ? r.ttft_ms + 'ms' : '-'}</td>
-      <td class="num">${r.duration_ms}ms</td>
-      <td class="num">${r.bytes || 0}</td></tr>`;
-  }).join('') || `<tr><td colspan="8" class="empty">暂无请求</td></tr>`;
+  // 最近请求面板：配置关闭时整个区块隐藏，且不再渲染表格
+  const sec = $('recentSec');
+  if (!st.recent_enabled) {
+    sec.classList.add('hidden');
+    $('recent').innerHTML = '';
+    $('cfghint').textContent = `配置：${st.config_path || ''} · 日志 ${lg.enabled ? '开启' : '关闭'} · 最近请求面板已关闭`;
+  } else {
+    sec.classList.remove('hidden');
+    const list = st.recent || [];
+    const limit = st.recent_limit || 0;
+    $('recentinfo').textContent = limit
+      ? `保留最近 ${limit} 条`
+      : `滚动显示（默认 ${Math.max(list.length, 200)} 条窗口）`;
+    $('recent').innerHTML = list.slice(0, 200).map(r => {
+      const code = r.status >= 400 ? 'err' : '';
+      return `<tr>
+        <td class="mono">${fmtTime(r.at)}</td>
+        <td>${esc(r.model)}</td>
+        <td>${esc(r.upstream_id || '-')}</td>
+        <td class="mono">${esc(r.path)}${r.stream ? ' <span class="tag">SSE</span>' : ''}</td>
+        <td class="num ${code}">${r.status}</td>
+        <td class="num">${r.queue_ms != null ? r.queue_ms + 'ms' : '-'}</td>
+        <td class="num">${r.ttft_ms >= 0 ? r.ttft_ms + 'ms' : '-'}</td>
+        <td class="num">${r.duration_ms}ms</td>
+        <td class="num">${r.bytes || 0}</td></tr>`;
+    }).join('') || `<tr><td colspan="9" class="empty">暂无请求</td></tr>`;
+    $('cfghint').textContent = `配置：${st.config_path || ''} · 日志 ${lg.enabled ? '开启' : '关闭'}`;
+  }
+
+  if (lg.enabled) {
+    $('recenthint').textContent = `日志开启：完整请求与响应写入 ${lg.file || lg.dir}，已写 ${lg.written || 0} 条，丢弃 ${lg.dropped || 0} 条`;
+  } else {
+    $('recenthint').textContent = '日志关闭：只有内存里的最近请求，重启即清空。开启后可追踪完整请求与响应。';
+  }
+
+  const bad = $('cfgbad');
+  if (st.config_error) {
+    bad.classList.remove('hidden');
+    bad.textContent = `配置文件改动被拒绝，已回滚到上一份合法配置：${st.config_error}`;
+  } else {
+    bad.classList.add('hidden');
+  }
+
+  if (!cfgLoaded) {
+    cfgLoaded = true;
+    loadCfg();
+  }
+}
+
+async function loadCfg() {
+  try {
+    const r = await fetch('/api/config');
+    const d = await r.json();
+    const c = d.config || {};
+    $('c_queue').value = c.queue_timeout_sec ?? 30;
+    $('c_probe').value = c.probe_interval_sec ?? 5;
+    $('c_log').value = c.log?.enabled ? '1' : '0';
+    $('c_logdir').value = c.log?.dir ?? 'logs';
+    $('c_logmax').value = c.log?.max_body_bytes ?? 65536;
+    $('c_logdays').value = c.log?.keep_days ?? 7;
+    $('c_recent').value = c.recent?.enabled ? '1' : '0';
+    $('c_recentlimit').value = c.recent?.limit ?? 0;
+    $('cfghint').textContent = '配置：' + (d.path || '');
+  } catch (e) { /* 状态轮询会把连接状态显示出来 */ }
 }
 
 async function poll() {
@@ -183,6 +273,29 @@ async function poll() {
     $('conn').textContent = '连接中断';
     $('conn').className = 'meta err';
   }
+}
+
+async function saveCfg() {
+  const body = {
+    queue_timeout_sec: parseInt($('c_queue').value || '30', 10),
+    probe_interval_sec: parseInt($('c_probe').value || '5', 10),
+    log: {
+      enabled: $('c_log').value === '1',
+      dir: $('c_logdir').value.trim() || 'logs',
+      max_body_bytes: parseInt($('c_logmax').value || '65536', 10),
+      keep_days: parseInt($('c_logdays').value || '0', 10)
+    },
+    recent: {
+      enabled: $('c_recent').value === '1',
+      limit: parseInt($('c_recentlimit').value || '0', 10)
+    }
+  };
+  const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) { const t = await r.json(); return alert(t.error?.message || '保存失败'); }
+  const d = await r.json();
+  if (d.restart_required) alert('listen 已修改，需要重启进程才生效');
+  cfgLoaded = false;
+  poll();
 }
 
 async function saveUp() {
