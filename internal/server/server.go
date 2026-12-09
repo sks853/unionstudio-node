@@ -26,7 +26,11 @@ type Server struct {
 	version string
 	web     fs.FS
 	client  *http.Client
+	restart func()
 }
+
+// SetRestart 注入自重启动作；不注入时重启接口返回 501。
+func (s *Server) SetRestart(fn func()) { s.restart = fn }
 
 // New 构造 Server。web 为内嵌的前端资源。
 func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string, web fs.FS) *Server {
@@ -65,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/upstreams/{id}", s.handleDeleteUpstream)
 	mux.HandleFunc("POST /api/upstreams/{id}/probe", s.handleProbe)
 	mux.HandleFunc("POST /api/probe-models", s.handleProbeModels)
+	mux.HandleFunc("POST /api/restart", s.handleRestart)
 
 	mux.HandleFunc("GET /", s.handleIndex)
 	return mux
@@ -411,6 +416,25 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		"config_error":    msg,
 		"config_error_at": at,
 	})
+}
+
+// handleRestart 先把应答返回给页面，再触发自重启。
+// 重启不等在飞请求：直接退出进程，由看护进程延迟拉起。
+func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
+	if s.restart == nil {
+		writeErr(w, http.StatusNotImplemented, "restart_unsupported", "当前进程未启用自重启")
+		return
+	}
+	inflight := len(s.rt.Inflight())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "inflight": inflight, "delay_sec": 5})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go func() {
+		// 给应答一点时间落到浏览器，随后交由回调退出进程。
+		time.Sleep(300 * time.Millisecond)
+		s.restart()
+	}()
 }
 
 func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {

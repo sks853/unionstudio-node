@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"unionstudio/internal/journal"
+	"unionstudio/internal/relaunch"
 	"unionstudio/internal/router"
 	"unionstudio/internal/server"
 	"unionstudio/internal/store"
@@ -32,11 +33,17 @@ var (
 // watchInterval 是配置文件外部改动的轮询间隔。
 const watchInterval = time.Second
 
+// restartDelay 是重启时旧进程退出到新进程启动之间的间隔。
+const restartDelay = 5 * time.Second
+
 func main() {
 	var (
 		listen     = flag.String("listen", "", "监听地址，留空则用配置文件中的值")
 		configPath = flag.String("config", "config.json", "配置文件路径")
 		showVer    = flag.Bool("version", false, "打印版本并退出")
+		watchPID   = flag.Int("watch-pid", 0, "内部：重启看护进程要等待的旧进程 PID")
+		watchAddr  = flag.String("watch-addr", "", "内部：等待释放的监听地址")
+		watchDelay = flag.Int("watch-delay", 5, "内部：旧进程退出后延迟多少秒再拉起")
 	)
 	flag.Parse()
 
@@ -47,6 +54,14 @@ func main() {
 
 	log.SetFlags(log.Ltime)
 	log.SetPrefix("[union] ")
+
+	// 看护模式：只等端口释放、延迟几秒、拉起新实例，然后自己退出。
+	if *watchPID > 0 {
+		if err := relaunch.Watchdog(*watchPID, *watchAddr, time.Duration(*watchDelay)*time.Second, flag.Args()); err != nil {
+			log.Fatalf("重启看护失败: %v", err)
+		}
+		return
+	}
 
 	st, err := store.Load(*configPath)
 	if err != nil {
@@ -84,9 +99,22 @@ func main() {
 	rt.Start(ctx)
 	rt.ProbeAll(ctx)
 
+	app := server.New(st, rt, jr, version, webFS)
+	// 面板里的「重启」：拉起看护进程后立刻退出，不管在飞请求；
+	// 配置已原子落盘，日志队列先冲掉，剩下的由看护进程按原参数拉起新实例。
+	app.SetRestart(func() {
+		log.Printf("[restart] 收到重启请求，启动看护进程后退出")
+		jr.Close()
+		if err := relaunch.Spawn(addr, restartDelay, os.Args[1:]); err != nil {
+			log.Printf("[restart] 看护进程启动失败，放弃重启: %v", err)
+			return
+		}
+		os.Exit(0)
+	})
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           server.New(st, rt, jr, version, webFS).Handler(),
+		Handler:           app.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
 		// 不设 WriteTimeout：流式响应可能持续数分钟。
 	}

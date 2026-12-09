@@ -63,6 +63,11 @@
   .hidden{display:none !important}
   .mini{padding:3px 8px;font-size:11px}
   button.primary{border-color:var(--accent);color:#fff}
+  button.godanger{border-color:var(--err);color:var(--err)}
+  button.godanger:disabled{border-color:var(--line);color:var(--dim);cursor:not-allowed}
+  .rlist{display:flex;flex-direction:column;gap:9px;padding:14px 16px 6px;
+         color:var(--dim);font-size:12px;line-height:1.75}
+  .rlist b{color:var(--txt);font-weight:600}
   /* 新建 / 编辑上游的弹层 */
   .modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;
          align-items:flex-start;justify-content:center;padding:56px 20px;z-index:50}
@@ -89,7 +94,8 @@
   <span class="meta">监听 <b id="listen">-</b></span>
   <span class="meta">累计请求 <b id="total">-</b></span>
   <span class="meta">日志 <b id="logstate">-</b></span>
-  <span class="meta" id="conn" style="margin-left:auto">连接中…</span>
+  <button class="mini" id="restartBtn" style="margin-left:auto" onclick="askRestart()">重启服务</button>
+  <span class="meta" id="conn">连接中…</span>
 </header>
 
 <div id="cfgbad" class="banner hidden"></div>
@@ -208,6 +214,21 @@
   </div>
 </div>
 
+<div id="rmodal" class="modal hidden">
+  <div class="sheet" style="width:min(460px,100%)">
+    <h3><span>重启服务</span><span class="mono" id="rtitle" style="font-weight:400;color:var(--dim)"></span></h3>
+    <div class="rlist">
+      <div>即将退出当前进程，由看护进程等待 <b>5 秒</b> 后用同一份配置重新拉起。</div>
+      <div>正在进行的请求会被<b>直接中断</b>，不计入最近请求，也不影响上游模型本身。</div>
+      <div>配置已落盘、日志队列会先冲掉；重启期间本页会短暂显示「连接中断」，恢复后自动刷新。</div>
+    </div>
+    <div class="mfoot">
+      <button onclick="closeRestart()">取消</button>
+      <button class="godanger" id="rgo" disabled onclick="doRestart()">确认重启</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -224,6 +245,8 @@ const fmtTime = iso => {
 let cfgLoaded = false;
 let logDirty = false;
 let recentDirty = false;
+let lastStatus = null;
+let rTimer = null;
 
 const fmtBytes = n => {
   if (!n) return '0 B';
@@ -239,6 +262,7 @@ function syncVis() {
 }
 
 function render(st) {
+  lastStatus = st;
   $('ver').textContent = st.version;
   $('uptime').textContent = fmtDur(st.uptime_sec);
   $('listen').textContent = st.listen;
@@ -331,7 +355,7 @@ function render(st) {
   // 最近请求：面板关闭时整块收起，只留上方「近期记录」里的开关
   $('recentSec').classList.toggle('hidden', !st.recent_enabled);
 
-  $('cfghint').textContent = st.config_path ? `配置：${st.config_path} · listen 改动需重启` : '';
+  $('cfghint').textContent = st.config_path ? `配置：${st.config_path} · listen 改动后点右上「重启服务」生效` : '';
 
   if (!st.recent_enabled) {
     $('recent').innerHTML = '';
@@ -561,6 +585,60 @@ async function delUp(id) {
 async function probe(id) {
   await fetch('/api/upstreams/' + encodeURIComponent(id) + '/probe', {method:'POST'});
   poll();
+}
+
+// ---------- 重启 ----------
+// 两道关：先点「重启服务」开弹层，再点一次带 3 秒冷静期的「确认重启」。
+function askRestart() {
+  const st = lastStatus;
+  const n = st ? (st.inflight || []).length : 0;
+  $('rtitle').textContent = n ? `当前 ${n} 条进行中` : (st ? '当前无进行中请求' : '');
+  $('rgo').disabled = true;
+  let left = 3;
+  $('rgo').textContent = `确认重启（${left}）`;
+  $('rmodal').classList.remove('hidden');
+  clearInterval(rTimer);
+  rTimer = setInterval(() => {
+    left -= 1;
+    if (left > 0) { $('rgo').textContent = `确认重启（${left}）`; return; }
+    clearInterval(rTimer);
+    rTimer = null;
+    $('rgo').textContent = '确认重启';
+    $('rgo').disabled = false;
+  }, 1000);
+}
+
+function closeRestart() {
+  clearInterval(rTimer);
+  rTimer = null;
+  $('rmodal').classList.add('hidden');
+}
+
+async function doRestart() {
+  closeRestart();
+  $('conn').textContent = '正在重启…';
+  $('conn').className = 'meta warn';
+  try {
+    await fetch('/api/restart', {method:'POST'});
+  } catch (e) { /* 进程可能刚好在应答前退出，照常等恢复 */ }
+
+  // 等新进程接上：先观察到一次连接失败，再等到能取到很小的 uptime，就刷新页面。
+  let down = false;
+  for (let i = 0; i < 120; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    try {
+      const r = await fetch('/api/status');
+      const st = await r.json();
+      if ((down && st.uptime_sec <= 60) || (i >= 8 && st.uptime_sec <= 20)) {
+        location.reload();
+        return;
+      }
+    } catch (e) {
+      down = true;
+    }
+  }
+  $('conn').textContent = '重启后未能连上';
+  $('conn').className = 'meta err';
 }
 
 $('c_log').addEventListener('change', () => { logDirty = true; syncVis(); });
