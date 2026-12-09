@@ -41,7 +41,7 @@
   button.danger:hover{border-color:var(--err);color:var(--err)}
   input,select{background:var(--bg);color:var(--txt);border:1px solid var(--line);
                border-radius:6px;padding:6px 8px;font-size:12px;width:100%}
-  .form{display:grid;grid-template-columns:1.1fr 1fr 2.4fr 1.4fr .6fr .7fr auto;
+  .form{display:grid;grid-template-columns:1fr 1fr 2.2fr 1.2fr .7fr 1.5fr .6fr auto;
         gap:8px;padding:12px 14px;align-items:end}
   .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
   /* 同一行的面板等高，提示文字贴底对齐 */
@@ -81,8 +81,8 @@
     <h2>上游实例</h2>
     <table>
       <thead><tr>
-        <th>状态</th><th>ID / 名称</th><th>地址</th><th>槽位</th>
-        <th>在飞</th><th>模型</th><th class="num">探活</th><th></th>
+        <th>状态</th><th>ID / 名称</th><th>地址</th><th class="num">默认槽位</th>
+        <th>占用</th><th>模型（在飞/额度）</th><th class="num">探活</th><th></th>
       </tr></thead>
       <tbody id="ups"></tbody>
     </table>
@@ -91,11 +91,12 @@
       <div><label>名称</label><input id="f_name" placeholder="实例 A" /></div>
       <div><label>Base URL</label><input id="f_url" placeholder="http://192.168.1.10:8000/v1" /></div>
       <div><label>API Key</label><input id="f_key" placeholder="可留空" /></div>
-      <div><label>槽位</label><input id="f_slots" type="number" min="1" value="1" /></div>
+      <div><label>默认槽位</label><input id="f_slots" type="number" min="1" value="1" /></div>
+      <div><label>模型槽位（可选）</label><input id="f_mslots" placeholder="模型A=1, 模型B=3" /></div>
       <div><label>启用</label><select id="f_enabled"><option value="1">是</option><option value="0">否</option></select></div>
       <div><button onclick="saveUp()">保存上游</button></div>
     </div>
-    <div class="hint">槽位对应上游实例自身的并行上限（parallel）。改动会立即写回配置文件并生效，不影响正在进行的请求。</div>
+    <div class="hint">并发额度按（实例 × 模型）计算：一台实例可以同时加载多个模型，各自并行度不同，用「模型槽位」按模型覆盖，未覆盖的模型用默认槽位。聚合额度 = 各实例上该模型额度之和。改动立即写回配置文件并生效，不影响正在进行的请求。</div>
   </section>
 
   <section>
@@ -106,7 +107,7 @@
       </tr></thead>
       <tbody id="models"></tbody>
     </table>
-    <div class="hint">并发额度 = 所有提供该模型的上游槽位之和。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
+    <div class="hint">并发额度 = 各实例上该模型额度之和（同一实例里不同模型可以不同）。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
   </section>
 
   <div class="panels">
@@ -230,15 +231,22 @@ function render(st) {
 
   $('ups').innerHTML = (st.upstreams || []).map(u => {
     const dot = !u.enabled ? 'idle' : (u.healthy ? 'ok' : 'bad');
+    const slotsOf = m => (u.model_slots && u.model_slots[m]) || u.slots || 1;
+    const inflightOf = m => (u.inflight || {})[m] || 0;
+    const totalCap = (u.models || []).reduce((a, m) => a + slotsOf(m), 0);
     const inflight = Object.values(u.inflight || {}).reduce((a, b) => a + b, 0);
-    const pct = Math.min(100, u.slots ? inflight / u.slots * 100 : 0);
-    const models = (u.models || []).map(m => `<span class="tag">${esc(m)}</span>`).join('') || '<span class="err">无</span>';
+    const pct = Math.min(100, totalCap ? inflight / totalCap * 100 : 0);
+    const models = (u.models || []).map(m => {
+      const cap = slotsOf(m), n = inflightOf(m);
+      const hot = n >= cap ? 'style="color:var(--warn)"' : '';
+      return `<span class="tag" title="在飞 ${n} / 额度 ${cap}">${esc(m)} <b ${hot}>${n}/${cap}</b></span>`;
+    }).join('') || '<span class="err">无</span>';
     return `<tr>
       <td><span class="dot ${dot}"></span>${!u.enabled ? '停用' : (u.healthy ? '在线' : '离线')}</td>
       <td><b>${esc(u.id)}</b><br><span class="tag">${esc(u.name)}</span></td>
       <td class="mono">${esc(u.base_url)}</td>
       <td class="num">${u.slots}</td>
-      <td><div class="bar" title="${inflight}/${u.slots}"><i class="${inflight >= u.slots ? 'full' : ''}" style="width:${pct}%"></i></div></td>
+      <td><div class="bar" title="${inflight}/${totalCap}"><i class="${inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
       <td>${models}</td>
       <td class="num">${u.latency_ms || 0}ms${u.last_error ? `<br><span class="err" title="${esc(u.last_error)}">错误</span>` : ''}</td>
       <td style="white-space:nowrap">
@@ -395,6 +403,14 @@ async function saveRecent() {
 }
 
 async function saveUp() {
+  // 模型槽位：可选，格式 `模型A=1, 模型B=3`，只覆盖写到的模型。
+  const ms = {};
+  $('f_mslots').value.split(/[,，;；]/).map(s => s.trim()).filter(Boolean).forEach(pair => {
+    const i = Math.max(pair.lastIndexOf('='), pair.lastIndexOf(':'));
+    if (i < 1) return;
+    const k = pair.slice(0, i).trim(), v = parseInt(pair.slice(i + 1).trim(), 10);
+    if (k && Number.isFinite(v)) ms[k] = v;
+  });
   const body = {
     id: $('f_id').value.trim(),
     name: $('f_name').value.trim(),
@@ -403,10 +419,11 @@ async function saveUp() {
     slots: parseInt($('f_slots').value || '1', 10),
     enabled: $('f_enabled').value === '1'
   };
+  if (Object.keys(ms).length) body.model_slots = ms;
   if (!body.id || !body.base_url) return alert('ID 与 Base URL 必填');
   const r = await fetch('/api/upstreams', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
   if (!r.ok) { const t = await r.json(); return alert(t.error?.message || '保存失败'); }
-  $('f_id').value = $('f_name').value = $('f_url').value = $('f_key').value = '';
+  $('f_id').value = $('f_name').value = $('f_url').value = $('f_key').value = $('f_mslots').value = '';
   poll();
 }
 

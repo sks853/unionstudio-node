@@ -49,40 +49,61 @@ type ModelView struct {
 }
 
 // pool 是一个 (上游, 模型) 的槽位池。
+// 额度可以在运行中调整：扩容立即生效，缩容后在飞请求自然排空，不打断已有请求。
 type pool struct {
-	cap      int
-	ch       chan struct{}
-	inflight int32
-	waiting  int32
+	max      atomic.Int32
+	inflight atomic.Int32
+	waiting  atomic.Int32
+
+	mu   sync.Mutex
+	wake chan struct{} // 槽位空出时关闭并替换，用于广播唤醒排队者
 }
 
-func newPool(cap int) *pool { return &pool{cap: cap, ch: make(chan struct{}, cap)} }
+func newPool(cap int) *pool {
+	p := &pool{wake: make(chan struct{})}
+	p.max.Store(int32(cap))
+	return p
+}
+
+// setCap 调整该池的并发额度。
+func (p *pool) setCap(cap int) { p.max.Store(int32(cap)) }
 
 func (p *pool) tryAcquire() bool {
-	select {
-	case p.ch <- struct{}{}:
-		atomic.AddInt32(&p.inflight, 1)
-		return true
-	default:
-		return false
+	for {
+		cur := p.inflight.Load()
+		if cur >= p.max.Load() {
+			return false
+		}
+		if p.inflight.CompareAndSwap(cur, cur+1) {
+			return true
+		}
 	}
 }
 
 func (p *pool) acquire(ctx context.Context) error {
-	atomic.AddInt32(&p.waiting, 1)
-	defer atomic.AddInt32(&p.waiting, -1)
-	select {
-	case p.ch <- struct{}{}:
-		atomic.AddInt32(&p.inflight, 1)
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	p.waiting.Add(1)
+	defer p.waiting.Add(-1)
+	for {
+		if p.tryAcquire() {
+			return nil
+		}
+		p.mu.Lock()
+		wake := p.wake
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-wake:
+		}
 	}
 }
 
 func (p *pool) release() {
-	<-p.ch
-	atomic.AddInt32(&p.inflight, -1)
+	p.inflight.Add(-1)
+	p.mu.Lock()
+	close(p.wake)
+	p.wake = make(chan struct{})
+	p.mu.Unlock()
 }
 
 // Recent 是最近一次请求的记录。
@@ -296,13 +317,17 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 	s.LatencyMS = latency.Milliseconds()
 	s.LastError = ""
 
-	// 槽位容量跟随配置与模型集合变化重建。
+	// 槽位容量跟随配置与模型集合变化重建；额度按 (实例, 模型) 取，
+// 同一实例上不同模型的并行度可以不同。已有池就地调整额度，不打断在飞请求。
 	want := map[string]bool{}
 	for _, m := range models {
 		want[m] = true
 		key := u.ID + "\x00" + m
-		if p, ok := r.pools[key]; !ok || p.cap != u.Slots {
-			r.pools[key] = newPool(u.Slots)
+		c := u.SlotsFor(m)
+		if p, ok := r.pools[key]; ok {
+			p.setCap(c)
+		} else {
+			r.pools[key] = newPool(c)
 		}
 	}
 	prefix := u.ID + "\x00"
@@ -370,14 +395,15 @@ func (r *Router) Models() []ModelView {
 			}
 			inflight := 0
 			if p, ok := r.pools[u.ID+"\x00"+m]; ok {
-				inflight = int(atomic.LoadInt32(&p.inflight))
+				inflight = int(p.inflight.Load())
 			}
-			mv.Concurrency += u.Slots
+			slots := u.SlotsFor(m)
+			mv.Concurrency += slots
 			mv.Inflight += inflight
 			mv.Routes = append(mv.Routes, Route{
 				UpstreamID:   u.ID,
 				UpstreamName: u.Name,
-				Slots:        u.Slots,
+				Slots:        slots,
 				Inflight:     inflight,
 			})
 		}
@@ -439,8 +465,8 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 
 	// 两轮：先挑负载率最低且能立刻拿到的，再退化为排队等待。
 	sort.Slice(cands, func(i, j int) bool {
-		li := float64(atomic.LoadInt32(&cands[i].p.inflight)) / float64(cands[i].p.cap)
-		lj := float64(atomic.LoadInt32(&cands[j].p.inflight)) / float64(cands[j].p.cap)
+		li := float64(cands[i].p.inflight.Load()) / float64(cands[i].p.max.Load())
+		lj := float64(cands[j].p.inflight.Load()) / float64(cands[j].p.max.Load())
 		return li < lj
 	})
 	for _, c := range cands {
@@ -520,7 +546,7 @@ func (r *Router) Snapshot(version string) Status {
 		}
 		for key, p := range r.pools {
 			if len(key) > len(u.ID) && key[:len(u.ID)] == u.ID && key[len(u.ID)] == 0 {
-				if n := int(atomic.LoadInt32(&p.inflight)); n > 0 {
+				if n := int(p.inflight.Load()); n > 0 {
 					v.Inflight[key[len(u.ID)+1:]] = n
 				}
 			}

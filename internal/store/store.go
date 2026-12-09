@@ -28,9 +28,26 @@ type Upstream struct {
 	Name       string `json:"name"`
 	BaseURL    string `json:"base_url"`
 	APIKey     string `json:"api_key"`
-	Slots      int    `json:"slots"`       // 该实例允许的并发请求数，对应实例自身的并行上限
-	TimeoutSec int    `json:"timeout_sec"` // 单个请求的读超时，0 表示不限
-	Enabled    bool   `json:"enabled"`
+	Slots      int            `json:"slots"`                 // 该实例的默认并发额度，未单独配置的模型都用它
+	ModelSlots map[string]int `json:"model_slots,omitempty"` // 按模型覆盖默认并发额度，例如 {"模型A":1,"模型B":3}
+	TimeoutSec int            `json:"timeout_sec"`           // 单个请求的读超时，0 表示不限
+	Enabled    bool           `json:"enabled"`
+}
+
+// SlotsFor 返回某个模型在这台实例上的并发额度。
+// 一台实例可能同时加载多个模型，各自的并行度并不相同，
+// 因此额度按 (实例, 模型) 计算，未单独配置时回落到默认值。
+func (u *Upstream) SlotsFor(model string) int {
+	if u == nil {
+		return 1
+	}
+	if v, ok := u.ModelSlots[model]; ok && v > 0 {
+		return v
+	}
+	if u.Slots > 0 {
+		return u.Slots
+	}
+	return 1
 }
 
 // LogConfig 控制请求日志的落盘行为。
@@ -191,6 +208,14 @@ func validateUpstream(u *Upstream) error {
 	if u.Slots < 1 || u.Slots > 64 {
 		return fmt.Errorf("slots 必须在 1..64 之间，当前 %d", u.Slots)
 	}
+	for m, v := range u.ModelSlots {
+		if strings.TrimSpace(m) == "" {
+			return errors.New("model_slots 里的模型名不能为空")
+		}
+		if v < 1 || v > 64 {
+			return fmt.Errorf("model_slots[%s] 必须在 1..64 之间，当前 %d", m, v)
+		}
+	}
 	if u.TimeoutSec < 0 || u.TimeoutSec > 3600 {
 		return fmt.Errorf("timeout_sec 必须在 0..3600 之间，当前 %d", u.TimeoutSec)
 	}
@@ -202,6 +227,14 @@ func normalizeUpstream(u *Upstream) {
 	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
 	if u.Slots < 1 {
 		u.Slots = 1
+	}
+	// 深拷贝，避免快照与配置共享同一个 map。
+	if u.ModelSlots != nil {
+		cp := make(map[string]int, len(u.ModelSlots))
+		for k, v := range u.ModelSlots {
+			cp[k] = v
+		}
+		u.ModelSlots = cp
 	}
 	if u.Name == "" {
 		u.Name = u.ID
@@ -502,6 +535,13 @@ func clone(c *Config) *Config {
 			continue
 		}
 		cp := *u
+		if u.ModelSlots != nil {
+			ms := make(map[string]int, len(u.ModelSlots))
+			for k, v := range u.ModelSlots {
+				ms[k] = v
+			}
+			cp.ModelSlots = ms
+		}
 		out.Upstreams = append(out.Upstreams, &cp)
 	}
 	return &out
