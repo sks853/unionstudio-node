@@ -372,11 +372,6 @@
     </nav>
     <div class="side-foot">
       <div class="side-meta"><span id="verSide">v-</span> · <span id="listenSide">-</span></div>
-      <label class="sw" id="swSideWrap" title="对外监听开关">
-        <input type="checkbox" id="swSide" onchange="toggleListen(this.checked)">
-        <span class="track"><i></i></span>
-        <span class="swtxt" id="swSideTxt" data-i18n="监听">监听</span>
-      </label>
     </div>
   </aside>
 
@@ -412,11 +407,6 @@
       <span class="lissub" id="lisSub"></span>
     </span>
     <span class="spacer"></span>
-    <label class="sw" id="swMainWrap">
-      <input type="checkbox" id="swMain" onchange="toggleListen(this.checked)">
-      <span class="track"><i></i></span>
-      <span class="swtxt" id="swMainTxt" data-i18n="外部访问">外部访问</span>
-    </label>
   </div>
   <div class="kpis">
     <div class="kpi"><span class="kpi-k" data-i18n="上游在线">上游在线</span><span class="kpi-v" id="kUps">-</span><span class="kpi-s" id="kUpsSub">-</span></div>
@@ -690,7 +680,7 @@ const EN = {
   "应用监听": "Apply listen",
   "恢复默认": "Reset to default",
   "现在监听：{a}": "Listening on: {a}",
-  "监听已切到 {a}，请改用该地址打开面板": "Switched to {a}; open the panel at that address",
+  "本页所在的对外地址已停止，请改用控制台 {a} 打开": "This page sits on an outbound address that has stopped; open the console at {a}",
   "切换监听失败": "Failed to switch listening address",
   "端口需在 1..65535 之间": "Port must be 1..65535",
   "停止服务": "Stop service",
@@ -880,7 +870,7 @@ const RU = {
   "应用监听": "Применить адрес",
   "恢复默认": "Вернуть по умолчанию",
   "现在监听：{a}": "Слушает: {a}",
-  "监听已切到 {a}，请改用该地址打开面板": "Переключено на {a}; откройте панель по этому адресу",
+  "本页所在的对外地址已停止，请改用控制台 {a} 打开": "Эта страница была на внешнем адресе, он остановлен; откройте консоль по {a}",
   "切换监听失败": "Не удалось сменить адрес",
   "端口需在 1..65535 之间": "Порт должен быть 1..65535",
   "停止服务": "Остановить сервис",
@@ -1068,7 +1058,7 @@ const FR = {
   "应用监听": "Appliquer l'écoute",
   "恢复默认": "Rétablir par défaut",
   "现在监听：{a}": "Écoute sur : {a}",
-  "监听已切到 {a}，请改用该地址打开面板": "Basculé sur {a} ; ouvrez le panneau à cette adresse",
+  "本页所在的对外地址已停止，请改用控制台 {a} 打开": "Cette page est sur une adresse externe arrêtée ; ouvrez la console à {a}",
   "切换监听失败": "Échec du changement d'écoute",
   "端口需在 1..65535 之间": "Le port doit être entre 1 et 65535",
   "停止服务": "Arrêter le service",
@@ -1256,7 +1246,7 @@ const DE = {
   "应用监听": "Adresse übernehmen",
   "恢复默认": "Standard wiederherstellen",
   "现在监听：{a}": "Lauscht auf: {a}",
-  "监听已切到 {a}，请改用该地址打开面板": "Umgestellt auf {a}; Panel unter dieser Adresse öffnen",
+  "本页所在的对外地址已停止，请改用控制台 {a} 打开": "Diese Seite lag auf einer gestoppten Außenadresse; Konsole unter {a} öffnen",
   "切换监听失败": "Adresswechsel fehlgeschlagen",
   "端口需在 1..65535 之间": "Port muss 1..65535 sein",
   "停止服务": "Dienst stoppen",
@@ -1444,7 +1434,7 @@ const JA = {
   "应用监听": "待ち受けを適用",
   "恢复默认": "既定に戻す",
   "现在监听：{a}": "待ち受け中：{a}",
-  "监听已切到 {a}，请改用该地址打开面板": "{a} に切り替えました。そのアドレスでパネルを開いてください",
+  "本页所在的对外地址已停止，请改用控制台 {a} 打开": "このページの外部アドレスは停止しました。コンソール {a} で開いてください",
   "切换监听失败": "待ち受けの切り替えに失敗しました",
   "端口需在 1..65535 之间": "ポートは 1..65535 の範囲で指定してください",
   "停止服务": "サービスを停止",
@@ -1632,7 +1622,7 @@ const KO = {
   "应用监听": "수신 설정 적용",
   "恢复默认": "기본값 복원",
   "现在监听：{a}": "수신 주소: {a}",
-  "监听已切到 {a}，请改用该地址打开面板": "{a}(으)로 전환했습니다. 해당 주소로 패널을 여세요",
+  "本页所在的对外地址已停止，请改用控制台 {a} 打开": "이 페이지의 외부 주소가 중지되었습니다. 콘솔 {a}에서 여세요",
   "切换监听失败": "수신 설정 전환 실패",
   "端口需在 1..65535 之间": "포트는 1..65535 범위여야 합니다",
   "停止服务": "서비스 중지",
@@ -1909,15 +1899,15 @@ function setConn(kind, text) {
 let listenBusyUntil = 0;
 
 // on / addr 是「外部访问」的，adm 是常驻的控制台地址。
+// 开关只剩设置页一个：面板与侧栏只显示状态，控制集中在设置里。
 function syncListenUI(on, addr, adm) {
   const busy = Date.now() < listenBusyUntil;
-  ['swMain', 'swSide', 'swSet'].forEach(function (id) {
-    const el = $(id);
-    if (!el) return;
+  const el = $('swSet');
+  if (el) {
     if (!busy) el.checked = on;
     const wrap = el.closest('.sw');
     if (wrap) wrap.classList.toggle('busy', busy);
-  });
+  }
   if ($('lisBar')) $('lisBar').classList.toggle('on', on);
   if ($('lisAdmin')) $('lisAdmin').textContent = adm || '-';
   if ($('lisAddr')) {
@@ -1934,8 +1924,6 @@ function syncListenUI(on, addr, adm) {
     $('lisState').className = 'lisstate ' + (on ? 'on' : 'off');
   }
   if ($('adminNow')) $('adminNow').textContent = adm || '-';
-  if ($('swMainTxt')) $('swMainTxt').textContent = on ? t('外部访问') : t('已停止');
-  if ($('swSideTxt')) $('swSideTxt').textContent = on ? t('监听') : t('已停止');
 }
 
 // 开关只影响对外服务；面板是另一条监听，关了也照常刷。
@@ -2272,8 +2260,12 @@ async function applyListen(addr) {
   if (hint) hint.textContent = t('现在监听：{a}', {a: now});
   loadCfg();
   poll();
-  // 换了地址后这个页面多半再也连不上，直接把新地址告诉用户。
-  if (now !== location.host) alert(t('监听已切到 {a}，请改用该地址打开面板', {a: now}));
+  // 页面在控制台上就什么都不用做——换的只是对外服务，控制台没动。
+  // 只有从对外端口打开的页面会因为换地址失联，这时才提示改用控制台地址。
+  const adm = (lastStatus && lastStatus.admin_listen) || '';
+  if (adm && location.host !== adm && now !== location.host) {
+    alert(t('本页所在的对外地址已停止，请改用控制台 {a} 打开', {a: adm}));
+  }
   return true;
 }
 
