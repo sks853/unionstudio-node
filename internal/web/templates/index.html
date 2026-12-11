@@ -439,6 +439,15 @@
       </section>
 
       <section>
+        <h2><span class="title" data-i18n="监听">监听</span><span class="spacer mono" id="listenNow">-</span></h2>
+        <div class="formv">
+          <div><label data-i18n="地址">地址</label><input id="c_host" placeholder="127.0.0.1" /></div>
+          <div><label data-i18n="端口">端口</label><input id="c_port" type="number" min="1" max="65535" /></div>
+          <div><button data-i18n="保存监听" onclick="saveListen()">保存监听</button></div>
+        </div>
+      </section>
+
+      <section>
         <h2><span class="title" data-i18n="调度">调度</span></h2>
         <div class="formv">
           <div><label data-i18n="排队超时（秒）">排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
@@ -484,10 +493,13 @@
         <h2><span class="title" data-i18n="服务与配置">服务与配置</span></h2>
         <div class="formv">
           <div><button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button></div>
+          <div><button class="ghost" data-i18n="导入配置" onclick="pickCfg()">导入配置</button></div>
           <div><button class="ghost danger" data-i18n="重启服务" onclick="askRestart()">重启服务</button></div>
+          <div><button class="ghost danger" data-i18n="停止服务" onclick="askStop()">停止服务</button></div>
         </div>
+        <input type="file" id="cfgpick" class="hidden" accept=".json,application/json" onchange="importCfg(this)" />
+        <div class="stat" id="cfghint2"></div>
         <div class="hint" data-i18n="重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。">重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。</div>
-        <div class="hint" data-i18n="导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。">导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。</div>
       </section>
     </div>
   </div><!-- /page-settings -->
@@ -561,6 +573,9 @@ const EN = {
   "设置": "Settings",
   "服务与配置": "Service & config",
   "导出配置": "Export config",
+  "导入配置": "Import config",
+  "导入失败": "Import failed",
+  "监听地址已改，重启后生效": "Listen address changed; restart to apply",
   "重启服务": "Restart",
   "版本": "Version",
   "运行": "Uptime",
@@ -576,6 +591,10 @@ const EN = {
   "状态": "State",
   "ID / 名称": "ID / Name",
   "地址": "Address",
+  "端口": "Port",
+  "保存监听": "Save listen",
+  "端口需在 1..65535 之间": "Port must be 1..65535",
+  "停止服务": "Stop service",
   "默认并发": "Default concurrency",
   "并发": "Concurrency",
   "不限": "Unlimited",
@@ -719,7 +738,6 @@ const EN = {
   "语言": "Language",
   "界面语言、调度、请求日志、近期记录与服务": "Language, scheduling, request log, recent table and service",
   "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Restarting cuts in-flight requests. Config and logs are flushed first, then the service comes back automatically.",
-  '导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。': 'The exported file header records version and build info so you can tell whether it is compatible before importing. The config section holds upstream API keys in clear text; strip them before sharing.'
 };
 const RU = {
   "多上游聚合网关": "Мультиапстрим-шлюз",
@@ -727,6 +745,9 @@ const RU = {
   "设置": "Настройки",
   "服务与配置": "Сервис и конфигурация",
   "导出配置": "Экспорт конфигурации",
+  "导入配置": "Импорт конфигурации",
+  "导入失败": "Не удалось импортировать",
+  "监听地址已改，重启后生效": "Адрес прослушивания изменён, перезапустите",
   "重启服务": "Перезапуск",
   "版本": "Версия",
   "运行": "Аптайм",
@@ -742,6 +763,10 @@ const RU = {
   "状态": "Статус",
   "ID / 名称": "ID / Имя",
   "地址": "Адрес",
+  "端口": "Порт",
+  "保存监听": "Сохранить адрес",
+  "端口需在 1..65535 之间": "Порт должен быть 1..65535",
+  "停止服务": "Остановить сервис",
   "默认并发": "Параллелизм по умолчанию",
   "并发": "Параллелизм",
   "不限": "Без ограничений",
@@ -883,7 +908,6 @@ const RU = {
   "界面语言": "Язык интерфейса",
   "语言": "Язык",
   "界面语言、调度、请求日志、近期记录与服务": "Язык, планирование, журнал запросов, последние записи и сервис",
-  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "В заголовке экспортированного файла записаны версия и данные сборки — по ним видно, совместим ли он. В разделе конфигурации ключи API вышестоящих сервисов хранятся открытым текстом; удалите их перед передачей.",
 };
 const FR = {
   "多上游聚合网关": "Passerelle multi-amont",
@@ -891,6 +915,9 @@ const FR = {
   "设置": "Réglages",
   "服务与配置": "Service et configuration",
   "导出配置": "Exporter la configuration",
+  "导入配置": "Importer la configuration",
+  "导入失败": "Échec de l'import",
+  "监听地址已改，重启后生效": "Adresse d'écoute modifiée, redémarrez pour appliquer",
   "重启服务": "Redémarrer",
   "版本": "Version",
   "运行": "Durée",
@@ -906,6 +933,10 @@ const FR = {
   "状态": "État",
   "ID / 名称": "ID / Nom",
   "地址": "Adresse",
+  "端口": "Port",
+  "保存监听": "Enregistrer l'écoute",
+  "端口需在 1..65535 之间": "Le port doit être entre 1 et 65535",
+  "停止服务": "Arrêter le service",
   "默认并发": "Concurrence par défaut",
   "并发": "Concurrence",
   "不限": "Illimité",
@@ -1047,7 +1078,6 @@ const FR = {
   "界面语言": "Langue de l’interface",
   "语言": "Langue",
   "界面语言、调度、请求日志、近期记录与服务": "Langue, ordonnancement, journal des requêtes, dernières entrées et service",
-  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "L’en-tête du fichier exporté indique la version et les informations de build, de quoi vérifier la compatibilité avant l’import. La section de configuration contient les clés API des amonts en clair ; supprimez-les avant de partager.",
 };
 const DE = {
   "多上游聚合网关": "Multi-Upstream-Gateway",
@@ -1055,6 +1085,9 @@ const DE = {
   "设置": "Einstellungen",
   "服务与配置": "Dienst & Konfiguration",
   "导出配置": "Konfiguration exportieren",
+  "导入配置": "Konfiguration importieren",
+  "导入失败": "Import fehlgeschlagen",
+  "监听地址已改，重启后生效": "Adresse geändert, Neustart erforderlich",
   "重启服务": "Neu starten",
   "版本": "Version",
   "运行": "Laufzeit",
@@ -1070,6 +1103,10 @@ const DE = {
   "状态": "Status",
   "ID / 名称": "ID / Name",
   "地址": "Adresse",
+  "端口": "Port",
+  "保存监听": "Adresse speichern",
+  "端口需在 1..65535 之间": "Port muss 1..65535 sein",
+  "停止服务": "Dienst stoppen",
   "默认并发": "Standard-Parallelität",
   "并发": "Parallelität",
   "不限": "Unbegrenzt",
@@ -1210,7 +1247,6 @@ const DE = {
   "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Ein Neustart unterbricht laufende Anfragen. Konfiguration und Protokoll werden zuerst geschrieben, danach startet der Dienst automatisch neu.",
   "界面语言": "Oberflächensprache",
   "语言": "Sprache",
-  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "Der Kopf der exportierten Datei enthält Version und Build-Informationen, daran lässt sich die Kompatibilität vor dem Import ablesen. Der Konfigurationsabschnitt enthält API-Schlüssel der Upstreams im Klartext; vor dem Weitergeben entfernen.",
   "界面语言、调度、请求日志、近期记录与服务": "Sprache, Planung, Anfrageprotokoll, letzte Einträge und Dienst",
 };
 const JA = {
@@ -1219,6 +1255,9 @@ const JA = {
   "设置": "設定",
   "服务与配置": "サービスと構成",
   "导出配置": "構成をエクスポート",
+  "导入配置": "構成をインポート",
+  "导入失败": "インポートに失敗しました",
+  "监听地址已改，重启后生效": "待ち受けアドレスを変更しました。再起動で反映されます",
   "重启服务": "再起動",
   "版本": "バージョン",
   "运行": "稼働時間",
@@ -1234,6 +1273,10 @@ const JA = {
   "状态": "状態",
   "ID / 名称": "ID / 名前",
   "地址": "アドレス",
+  "端口": "ポート",
+  "保存监听": "待ち受けを保存",
+  "端口需在 1..65535 之间": "ポートは 1..65535 の範囲で指定してください",
+  "停止服务": "サービスを停止",
   "默认并发": "既定の並列数",
   "并发": "並列数",
   "不限": "無制限",
@@ -1373,7 +1416,6 @@ const JA = {
   "服务": "サービス",
   "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "再起動すると実行中のリクエストは中断されます。構成とログを先に書き込み、その後サービスは自動で復帰します。",
   "界面语言": "表示言語",
-  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "書き出したファイルの先頭にバージョンとビルド情報が記録されており、読み込む前に互換性を判断できます。構成部分には上流の API キーが平文で入るため、共有前に削除してください。",
   "语言": "言語",
   "界面语言、调度、请求日志、近期记录与服务": "表示言語、スケジューリング、リクエストログ、最近の記録、サービス",
 };
@@ -1383,6 +1425,9 @@ const KO = {
   "设置": "설정",
   "服务与配置": "서비스 및 구성",
   "导出配置": "구성 내보내기",
+  "导入配置": "구성 가져오기",
+  "导入失败": "가져오기 실패",
+  "监听地址已改，重启后生效": "수신 주소가 변경되었습니다. 다시 시작하면 적용됩니다",
   "重启服务": "다시 시작",
   "版本": "버전",
   "运行": "가동 시간",
@@ -1398,6 +1443,10 @@ const KO = {
   "状态": "상태",
   "ID / 名称": "ID / 이름",
   "地址": "주소",
+  "端口": "포트",
+  "保存监听": "수신 설정 저장",
+  "端口需在 1..65535 之间": "포트는 1..65535 범위여야 합니다",
+  "停止服务": "서비스 중지",
   "默认并发": "기본 동시성",
   "并发": "동시성",
   "不限": "무제한",
@@ -1536,7 +1585,6 @@ const KO = {
   "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "끄면 완료된 요청을 기록하지 않고 아래 「최근 요청」 블록이 접힙니다. 「진행 중」은 영향받지 않습니다.",
   "服务": "서비스",
   "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "다시 시작하면 진행 중인 요청이 중단됩니다. 구성과 로그를 먼저 기록한 뒤 서비스가 자동으로 복구됩니다.",
-  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "내보낸 파일 머리말에 버전과 빌드 정보가 기록되어 가져오기 전에 호환성을 판단할 수 있습니다. 구성 부분에는 업스트림 API 키가 평문으로 들어 있으니 공유 전에 삭제하세요.",
   "界面语言": "인터페이스 언어",
   "语言": "언어",
   "界面语言、调度、请求日志、近期记录与服务": "언어, 스케줄링, 요청 로그, 최근 기록, 서비스",
@@ -1665,6 +1713,7 @@ function render(st) {
   $('ver').textContent = st.version;
   $('uptime').textContent = fmtDur(st.uptime_sec);
   $('listen').textContent = st.listen;
+  if ($('listenNow')) $('listenNow').textContent = st.listen;
   $('total').textContent = st.requests_total;
   if ($('verSide')) $('verSide').textContent = 'v' + st.version;
   if ($('listenSide')) $('listenSide').textContent = st.listen;
@@ -1856,6 +1905,10 @@ async function loadCfg() {
     const r = await fetch('/api/config');
     const d = await r.json();
     const c = d.config || {};
+    const lv = String(c.listen || '127.0.0.1:8080');
+    const colon = lv.lastIndexOf(':');
+    $('c_host').value = colon > 0 ? lv.slice(0, colon) : lv;
+    $('c_port').value = colon > 0 ? lv.slice(colon + 1) : '8080';
     $('c_queue').value = c.queue_timeout_sec ?? 30;
     $('c_probe').value = c.probe_interval_sec ?? 5;
     $('c_log').value = c.log?.enabled ? '1' : '0';
@@ -1894,6 +1947,13 @@ async function saveCore() {
     queue_timeout_sec: parseInt($('c_queue').value || '30', 10),
     probe_interval_sec: parseInt($('c_probe').value || '5', 10)
   });
+}
+
+async function saveListen() {
+  const host = $('c_host').value.trim() || '127.0.0.1';
+  const port = parseInt($('c_port').value || '8080', 10);
+  if (!(port > 0 && port < 65536)) { alert(t('端口需在 1..65535 之间')); return; }
+  await postCfg({ listen: host + ':' + port });
 }
 
 async function saveLog() {
@@ -2057,10 +2117,47 @@ async function probe(id) {
   poll();
 }
 
-// ---------- 导出配置 ----------
-// 服务端直接给 attachment，这里交给浏览器下载，不碰页面状态。
+// ---------- 导出 / 导入配置 ----------
+// 导出交给浏览器下载，不碰页面状态。
 function exportCfg() {
   location.href = '/api/config/export';
+}
+
+function pickCfg() { $('cfgpick').click(); }
+
+// 选中的文件整体替换当前配置：服务端校验、落盘、重新探活，页面随后刷新。
+async function importCfg(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  input.value = '';              // 清空后同一个文件还能再选一次
+  let text = '';
+  try { text = await f.text(); } catch (e) { alert(t('导入失败')); return; }
+  try {
+    const r = await fetch('/api/config/import', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: text
+    });
+    const j = await r.json();
+    if (!r.ok) { alert((j.error && j.error.message) || t('导入失败')); return; }
+    $('cfghint2').textContent = t('上游实例') + ' ' + (j.upstreams || 0) +
+      (j.need_restart ? ' · ' + t('监听地址已改，重启后生效') : '');
+    poll();
+  } catch (e) {
+    alert(t('导入失败'));
+  }
+}
+
+// ---------- 停止 ----------
+// 进程退出后页面会显示连接中断；再启动需要在命令行重新运行一次。
+function askStop() {
+  if (!confirm(t('停止服务') + '?')) return;
+  fetch('/api/stop', {method: 'POST'}).then(async r => {
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      alert((j.error && j.error.message) || t('停止服务'));
+    }
+  }).catch(() => {});
 }
 
 // ---------- 重启 ----------

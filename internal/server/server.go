@@ -30,6 +30,7 @@ type Server struct {
 	client  *http.Client
 	addr    string
 	restart func()
+	stop    func()
 
 	restarting atomic.Bool // 防止重复触发重启
 }
@@ -42,6 +43,9 @@ func (s *Server) SetBuild(commit, builtAt string) {
 
 // SetRestart 注入自重启动作；不注入时重启接口返回 501。
 func (s *Server) SetRestart(fn func()) { s.restart = fn }
+
+// SetStop 注入停止动作；不注入时停止接口返回 501。
+func (s *Server) SetStop(fn func()) { s.stop = fn }
 
 // SetAddr 记录实际监听地址（可能与配置文件里的不同，比如启动时用 -listen 覆盖）。
 func (s *Server) SetAddr(addr string) { s.addr = addr }
@@ -81,12 +85,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("POST /api/config", s.handlePostConfig)
 	mux.HandleFunc("GET /api/config/export", s.handleExportConfig)
+	mux.HandleFunc("POST /api/config/import", s.handleImportConfig)
 	mux.HandleFunc("GET /api/upstreams", s.handleListUpstreams)
 	mux.HandleFunc("POST /api/upstreams", s.handlePutUpstream)
 	mux.HandleFunc("DELETE /api/upstreams/{id}", s.handleDeleteUpstream)
 	mux.HandleFunc("POST /api/upstreams/{id}/probe", s.handleProbe)
 	mux.HandleFunc("POST /api/probe-models", s.handleProbeModels)
 	mux.HandleFunc("POST /api/restart", s.handleRestart)
+	mux.HandleFunc("POST /api/stop", s.handleStop)
 
 	mux.HandleFunc("GET /", s.handleIndex)
 	return mux
@@ -517,6 +523,23 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
+// handleStop 让服务自己退出。先回响应再停，否则浏览器只看到连接被重置。
+func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
+	if s.stop == nil {
+		writeErr(w, http.StatusNotImplemented, "stop_unsupported", "当前进程未启用停止控制")
+		return
+	}
+	inflight := len(s.rt.Inflight())
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "inflight": inflight})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		s.stop()
+	}()
+}
+
 func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 	// 全部用指针：只改请求里带了的字段。早先 Log/Recent 用值类型接收，
 	// 漏传 enabled / keep_days 会被当成 false / 0，等于把日志关掉、把清理关掉。
@@ -759,18 +782,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 // 只新增可选字段不用动，导入端可以忽略不认识的字段。
 const ConfigSchema = 1
 
-// exportMeta 说明这份配置产自哪个产品、哪个构建，供导入时判断能不能直接套用。
+// exportMeta 说明这份配置产自哪个产品、哪个构建。
 type exportMeta struct {
-	Product        string `json:"product"`
-	ProductID      string `json:"product_id"`
-	Role           string `json:"role"`
-	Version        string `json:"version"`
-	Commit         string `json:"commit"`
-	BuiltAt        string `json:"built_at"`
-	ExportedAt     string `json:"exported_at"`
-	ConfigSchema   int    `json:"config_schema"`
-	Listen         string `json:"listen,omitempty"`
-	ContainsSecret bool   `json:"contains_secrets"`
+	Product      string `json:"product"`
+	ProductID    string `json:"product_id"`
+	Role         string `json:"role"`
+	Version      string `json:"version"`
+	Commit       string `json:"commit"`
+	BuiltAt      string `json:"built_at"`
+	ExportedAt   string `json:"exported_at"`
+	ConfigSchema int    `json:"config_schema"`
+	Listen       string `json:"listen,omitempty"`
 }
 
 // exportDoc 是导出文件的整体结构：_export 是自述信息，config 是原样配置。
@@ -786,16 +808,15 @@ func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	doc := exportDoc{
 		Export: exportMeta{
-			Product:        "UnionStudio",
-			ProductID:      "unionstudio",
-			Role:           "gateway",
-			Version:        s.version,
-			Commit:         s.commit,
-			BuiltAt:        s.builtAt,
-			ExportedAt:     now.UTC().Format(time.RFC3339),
-			ConfigSchema:   ConfigSchema,
-			Listen:         s.addr,
-			ContainsSecret: len(cfg.Upstreams) > 0,
+			Product:      "UnionStudio",
+			ProductID:    "unionstudio",
+			Role:         "gateway",
+			Version:      s.version,
+			Commit:       s.commit,
+			BuiltAt:      s.builtAt,
+			ExportedAt:   now.UTC().Format(time.RFC3339),
+			ConfigSchema: ConfigSchema,
+			Listen:       s.addr,
 		},
 		Config: cfg,
 	}
@@ -810,6 +831,81 @@ func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(raw, '\n'))
+}
+
+// ---------- 配置导入 ----------
+
+// importDoc 接受两种形状：带 _export 的导出文件，或者一份裸配置。
+// 裸配置没有版本信息，导入时也就不做产品与结构版本校验。
+type importDoc struct {
+	Export *exportMeta   `json:"_export"`
+	Config *store.Config `json:"config"`
+}
+
+// handleImportConfig 用上传的文件整体替换当前配置。
+// 校验与原子落盘都由 store 负责，失败时内存和磁盘都留在原样；
+// 成功后清掉不再被引用的上游运行态，并立刻重新探活，面板不必等下一个周期。
+func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "read_failed", err.Error())
+		return
+	}
+	var doc importDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", "文件不是合法 JSON")
+		return
+	}
+	next := doc.Config
+	if next == nil {
+		var plain store.Config
+		if err := json.Unmarshal(raw, &plain); err != nil {
+			writeErr(w, http.StatusBadRequest, "bad_json", "文件里既没有 config 段，也不是一份配置")
+			return
+		}
+		next = &plain
+	}
+	if doc.Export != nil {
+		if pid := strings.TrimSpace(doc.Export.ProductID); pid != "" && pid != "unionstudio" {
+			writeErr(w, http.StatusBadRequest, "wrong_product",
+				fmt.Sprintf("这份文件来自 %s，不是 UnionStudio 的配置", doc.Export.Product))
+			return
+		}
+		if doc.Export.ConfigSchema > ConfigSchema {
+			writeErr(w, http.StatusBadRequest, "schema_too_new",
+				fmt.Sprintf("配置结构版本 %d 高于当前支持的 %d", doc.Export.ConfigSchema, ConfigSchema))
+			return
+		}
+	}
+
+	prev := s.st.Snapshot()
+	if err := s.st.Replace(next); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid_config", err.Error())
+		return
+	}
+	saved := s.st.Snapshot()
+
+	keep := make(map[string]bool, len(saved.Upstreams))
+	for _, u := range saved.Upstreams {
+		keep[u.ID] = true
+	}
+	for _, u := range prev.Upstreams {
+		if !keep[u.ID] {
+			s.rt.DropUpstream(u.ID)
+		}
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		s.rt.ProbeAll(ctx)
+	}()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":        true,
+		"upstreams": len(saved.Upstreams),
+		// 监听地址只在启动时读一次，导入后若和实际监听不一致，需要重启才生效。
+		"need_restart": saved.Listen != s.addr,
+	})
 }
 
 // fileSafe 把版本号里可能出现的非文件名安全字符去掉，避免跨平台写不出文件。

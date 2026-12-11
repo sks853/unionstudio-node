@@ -101,6 +101,11 @@ func main() {
 	app := server.New(st, rt, jr, version)
 	app.SetAddr(addr)               // 状态页显示真正监听在哪，-listen 覆盖时不会撒谎
 	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
+	// 面板里的「停止」：走与 Ctrl+C 相同的退出路径，连接排空后进程才结束。
+	app.SetStop(func() {
+		log.Printf("[stop] 收到停止请求")
+		stop()
+	})
 	// 面板里的「重启」：拉起看护进程后立刻退出，不管在飞请求；
 	// 配置已原子落盘，日志队列先冲掉，剩下的由看护进程按原参数拉起新实例。
 	app.SetRestart(func() {
