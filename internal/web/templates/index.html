@@ -481,21 +481,6 @@
     <div class="panels">
       <div class="pcol">
       <section>
-        <h2><span class="title" data-i18n="控制台">控制台</span><span class="spacer mono" id="adminNow">-</span></h2>
-        <div class="formv">
-          <div class="grid2">
-            <div><label data-i18n="地址">地址</label><input id="c_ahost" placeholder="127.0.0.1" /></div>
-            <div><label data-i18n="端口">端口</label><input id="c_aport" type="number" min="1" max="65535" onkeydown="if(event.key==='Enter')saveAdmin()" /></div>
-          </div>
-          <div class="btnrow">
-            <button data-i18n="应用控制台地址" onclick="saveAdmin()">应用控制台地址</button>
-          </div>
-        </div>
-        <div class="stat" id="adminHint"></div>
-        <div class="hint" data-i18n="控制台就是这个面板，常驻监听，不受对外服务开关影响；两者不能是同一个端口。默认只对本机开放。">控制台就是这个面板，常驻监听，不受对外服务开关影响；两者不能是同一个端口。默认只对本机开放。</div>
-      </section>
-
-      <section>
         <h2><span class="title" data-i18n="对外服务">对外服务</span><span class="spacer mono" id="listenNow">-</span></h2>
         <div class="formv">
           <div class="lisrow">
@@ -582,9 +567,10 @@
       </section>
 
       <section>
-        <h2><span class="title" data-i18n="服务与配置">服务与配置</span></h2>
+        <h2><span class="title" data-i18n="服务与配置">服务与配置</span><span class="spacer mono" id="adminNow">-</span></h2>
         <div class="formv">
           <div class="btnrow">
+            <button class="ghost" data-i18n="控制台地址" onclick="openAdmin()">控制台地址</button>
             <button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button>
             <button class="ghost" data-i18n="导入配置" onclick="pickCfg()">导入配置</button>
             <button class="ghost danger" data-i18n="重启服务" onclick="askRestart()">重启服务</button>
@@ -640,6 +626,22 @@
   </div>
 </div>
 
+<div id="amodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="atitle">
+  <div class="sheet" style="width:min(430px,100%)">
+    <h3><span id="atitle" data-i18n="控制台地址">控制台地址</span><span class="spacer mono" id="aNow">-</span></h3>
+    <div class="mrow">
+      <div><label data-i18n="地址">地址</label><input id="c_ahost" placeholder="127.0.0.1" /></div>
+      <div><label data-i18n="端口">端口</label><input id="c_aport" type="number" min="1" max="65535" onkeydown="if(event.key==='Enter')saveAdmin()" /></div>
+    </div>
+    <div class="stat" id="adminHint" style="padding:0"></div>
+    <div class="hint" data-i18n="控制台就是这个面板，常驻监听，不受对外服务开关影响；两者不能是同一个端口。默认只对本机开放。">控制台就是这个面板，常驻监听，不受对外服务开关影响；两者不能是同一个端口。默认只对本机开放。</div>
+    <div class="mfoot">
+      <button data-i18n="取消" onclick="closeAdmin()">取消</button>
+      <button class="primary" data-i18n="应用" onclick="saveAdmin()">应用</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -681,6 +683,8 @@ const EN = {
   "面板": "Dashboard",
   "设置": "Settings",
   "服务与配置": "Service & config",
+  "控制台地址": "Console address",
+  "应用": "Apply",
   "导出配置": "Export config",
   "导入配置": "Import config",
   "导入失败": "Import failed",
@@ -803,7 +807,6 @@ const EN = {
   "对外服务已停止，面板仍在 {a}": "External service stopped; console still at {a}",
   "控制台现在在 {a}": "Console is now at {a}",
   "控制台已切到 {a}，请改用该地址打开面板": "Console moved to {a}; reopen the panel there",
-  "应用控制台地址": "Apply console address",
   "已保存 {a}，对外服务当前是停止状态": "Saved {a}; external service is currently stopped",
   "连接中断": "Disconnected",
   "正在重启…": "Restarting…",
@@ -883,6 +886,8 @@ const RU = {
   "面板": "Панель",
   "设置": "Настройки",
   "服务与配置": "Сервис и конфигурация",
+  "控制台地址": "Адрес консоли",
+  "应用": "Применить",
   "导出配置": "Экспорт конфигурации",
   "导入配置": "Импорт конфигурации",
   "导入失败": "Не удалось импортировать",
@@ -1005,7 +1010,6 @@ const RU = {
   "对外服务已停止，面板仍在 {a}": "Внешний сервис остановлен, панель по-прежнему на {a}",
   "控制台现在在 {a}": "Консоль теперь на {a}",
   "控制台已切到 {a}，请改用该地址打开面板": "Консоль переехала на {a}, откройте панель по этому адресу",
-  "应用控制台地址": "Применить адрес консоли",
   "已保存 {a}，对外服务当前是停止状态": "Сохранено {a}; внешний сервис сейчас остановлен",
   "连接中断": "Соединение потеряно",
   "正在重启…": "Перезапуск…",
@@ -1083,6 +1087,8 @@ const FR = {
   "面板": "Tableau de bord",
   "设置": "Réglages",
   "服务与配置": "Service et configuration",
+  "控制台地址": "Adresse de la console",
+  "应用": "Appliquer",
   "导出配置": "Exporter la configuration",
   "导入配置": "Importer la configuration",
   "导入失败": "Échec de l'import",
@@ -1205,7 +1211,6 @@ const FR = {
   "对外服务已停止，面板仍在 {a}": "Service externe arrêté ; le panneau reste sur {a}",
   "控制台现在在 {a}": "La console est maintenant sur {a}",
   "控制台已切到 {a}，请改用该地址打开面板": "Console déplacée vers {a} ; rouvrez le panneau à cette adresse",
-  "应用控制台地址": "Appliquer l'adresse de la console",
   "已保存 {a}，对外服务当前是停止状态": "{a} enregistré ; le service externe est arrêté",
   "连接中断": "Déconnecté",
   "正在重启…": "Redémarrage…",
@@ -1283,6 +1288,8 @@ const DE = {
   "面板": "Übersicht",
   "设置": "Einstellungen",
   "服务与配置": "Dienst & Konfiguration",
+  "控制台地址": "Konsolenadresse",
+  "应用": "Übernehmen",
   "导出配置": "Konfiguration exportieren",
   "导入配置": "Konfiguration importieren",
   "导入失败": "Import fehlgeschlagen",
@@ -1405,7 +1412,6 @@ const DE = {
   "对外服务已停止，面板仍在 {a}": "Externer Dienst gestoppt; Konsole weiterhin unter {a}",
   "控制台现在在 {a}": "Konsole läuft jetzt auf {a}",
   "控制台已切到 {a}，请改用该地址打开面板": "Konsole auf {a} umgezogen; Panel dort öffnen",
-  "应用控制台地址": "Konsolenadresse übernehmen",
   "已保存 {a}，对外服务当前是停止状态": "{a} gespeichert; externer Dienst ist derzeit gestoppt",
   "连接中断": "Verbindung getrennt",
   "正在重启…": "Neustart…",
@@ -1483,6 +1489,8 @@ const JA = {
   "面板": "ダッシュボード",
   "设置": "設定",
   "服务与配置": "サービスと構成",
+  "控制台地址": "コンソールアドレス",
+  "应用": "適用",
   "导出配置": "構成をエクスポート",
   "导入配置": "構成をインポート",
   "导入失败": "インポートに失敗しました",
@@ -1605,7 +1613,6 @@ const JA = {
   "对外服务已停止，面板仍在 {a}": "外部サービスを停止しました。パネルは {a} のままです",
   "控制台现在在 {a}": "コンソールは {a} に移動しました",
   "控制台已切到 {a}，请改用该地址打开面板": "コンソールを {a} に移しました。そのアドレスで開き直してください",
-  "应用控制台地址": "コンソールのアドレスを適用",
   "已保存 {a}，对外服务当前是停止状态": "{a} を保存しました。外部サービスは停止中です",
   "连接中断": "接続が切れました",
   "正在重启…": "再起動中…",
@@ -1683,6 +1690,8 @@ const KO = {
   "面板": "대시보드",
   "设置": "설정",
   "服务与配置": "서비스 및 구성",
+  "控制台地址": "콘솔 주소",
+  "应用": "적용",
   "导出配置": "구성 내보내기",
   "导入配置": "구성 가져오기",
   "导入失败": "가져오기 실패",
@@ -1805,7 +1814,6 @@ const KO = {
   "对外服务已停止，面板仍在 {a}": "외부 서비스를 중지했습니다. 패널은 {a}에 있습니다",
   "控制台现在在 {a}": "콘솔이 {a}로 이동했습니다",
   "控制台已切到 {a}，请改用该地址打开面板": "콘솔이 {a}로 이동했습니다. 해당 주소로 패널을 여세요",
-  "应用控制台地址": "콘솔 주소 적용",
   "已保存 {a}，对外服务当前是停止状态": "{a} 저장됨. 외부 서비스는 현재 중지 상태입니다",
   "连接中断": "연결 끊김",
   "正在重启…": "다시 시작 중…",
@@ -1959,6 +1967,7 @@ let cfgLoaded = false;
 let logDirty = false;
 let recentDirty = false;
 let lastStatus = null;
+let lastAdmin = '';      // 最近一次读到的控制台地址，弹层用它做默认值
 let rTimer = null;
 
 // ---------- 左侧导航 ----------
@@ -2020,6 +2029,7 @@ function syncListenUI(on, addr, adm) {
     $('lisState').className = 'lisstate ' + (on ? 'on' : 'off');
   }
   if ($('adminNow')) $('adminNow').textContent = adm || '-';
+  if (adm) lastAdmin = adm;
 }
 
 // 开关只影响对外服务；面板是另一条监听，关了也照常刷。
@@ -2263,10 +2273,9 @@ async function loadCfg() {
     const colon = lv.lastIndexOf(':');
     $('c_host').value = colon > 0 ? lv.slice(0, colon) : lv;
     $('c_port').value = colon > 0 ? lv.slice(colon + 1) : '8080';
-    const av = String(c.admin_listen || '127.0.0.1:8080');
-    const ac = av.lastIndexOf(':');
-    if ($('c_ahost')) $('c_ahost').value = ac > 0 ? av.slice(0, ac) : av;
-    if ($('c_aport')) $('c_aport').value = ac > 0 ? av.slice(ac + 1) : '8081';
+    const av = String(c.admin_listen || '127.0.0.1:8081');
+    // 控制台地址在弹层里改，这里不覆盖输入框，避免轮询把正在编辑的值冲掉
+    lastAdmin = av;
     $('c_queue').value = c.queue_timeout_sec ?? 30;
     $('c_probe').value = c.probe_interval_sec ?? 5;
     $('c_log').value = c.log?.enabled ? '1' : '0';
@@ -2320,6 +2329,22 @@ function resetListen() {
   applyListen('127.0.0.1:8080');
 }
 
+// 控制台地址在弹层里改：打开时按当前地址回填，关上不影响任何状态
+function openAdmin() {
+  const av = String(lastAdmin || location.host || '127.0.0.1:8081');
+  const ac = av.lastIndexOf(':');
+  $('c_ahost').value = ac > 0 ? av.slice(0, ac) : av;
+  $('c_aport').value = ac > 0 ? av.slice(ac + 1) : '8081';
+  if ($('aNow')) $('aNow').textContent = av || '-';
+  if ($('adminHint')) $('adminHint').textContent = '';
+  $('amodal').classList.remove('hidden');
+  setTimeout(() => $('c_aport').focus(), 30);
+}
+
+function closeAdmin() {
+  $('amodal').classList.add('hidden');
+}
+
 // 控制台地址走普通配置接口：切成功才落盘，失败原样不动。
 async function saveAdmin() {
   const host = $('c_ahost').value.trim() || '127.0.0.1';
@@ -2334,7 +2359,9 @@ async function saveAdmin() {
   }
   const now = j.admin_listen || addr;
   if ($('adminHint')) $('adminHint').textContent = t('控制台现在在 {a}', {a: now});
+  lastAdmin = now;
   if (now !== location.host) alert(t('控制台已切到 {a}，请改用该地址打开面板', {a: now}));
+  else closeAdmin();
   poll();
   return true;
 }
