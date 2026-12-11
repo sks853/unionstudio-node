@@ -115,6 +115,40 @@
 
   /* KPI */
   .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+
+  /* 监听条：一眼看出到底有没有在对外服务，就地开关 */
+  .lisbar{
+    display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:var(--radius);
+    background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line)
+  }
+  .lisbar .dot{width:8px;height:8px;border-radius:50%;background:var(--dim2);flex:none;transition:.18s}
+  .lisbar.on .dot{background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,132,.16)}
+  .lisbar .lisk{font-size:12px;color:var(--dim);white-space:nowrap}
+  .lisbar .lisv{font-family:var(--mono);font-size:12.5px;color:var(--txt);white-space:nowrap}
+  .lisbar .lisv.off{color:var(--warn)}
+  .lisbar .lissub{font-size:11.5px;color:var(--dim2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lisbar .spacer{flex:1 1 auto;min-width:0}
+
+  /* 滑动开关 */
+  .sw{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none;flex:none}
+  .sw>input{position:absolute;opacity:0;width:0;height:0}
+  .sw .track{
+    position:relative;width:38px;height:21px;border-radius:999px;flex:none;
+    background:rgba(255,255,255,.09);border:1px solid var(--line);transition:background .18s,border-color .18s
+  }
+  .sw .track i{
+    position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+    background:#8d9aab;transition:left .18s,background .18s;display:block
+  }
+  .sw>input:checked+.track{background:rgba(61,220,132,.20);border-color:rgba(61,220,132,.45)}
+  .sw>input:checked+.track i{left:20px;background:var(--ok)}
+  .sw>input:focus-visible+.track{outline:2px solid var(--accent);outline-offset:2px}
+  .sw .swtxt{font-size:11.5px;color:var(--dim)}
+  .sw.busy{opacity:.55;pointer-events:none}
+  .lisrow{display:flex;align-items:center;gap:14px}
+  .lisstate{font-size:12px;color:var(--dim)}
+  .lisstate.on{color:var(--ok)}
+  .lisstate.off{color:var(--warn)}
   .kpi{
     background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
     border-radius:var(--radius);padding:12px 14px;display:flex;flex-direction:column;gap:2px;
@@ -336,6 +370,11 @@
     </nav>
     <div class="side-foot">
       <div class="side-meta"><span id="verSide">v-</span> · <span id="listenSide">-</span></div>
+      <label class="sw" id="swSideWrap" title="对外监听开关">
+        <input type="checkbox" id="swSide" onchange="toggleListen(this.checked)">
+        <span class="track"><i></i></span>
+        <span class="swtxt" id="swSideTxt" data-i18n="监听">监听</span>
+      </label>
     </div>
   </aside>
 
@@ -358,6 +397,18 @@
   <div id="cfgbad" class="banner hidden"></div>
 
   <div class="page" id="page-dash">
+  <div class="lisbar" id="lisBar">
+    <span class="dot"></span>
+    <span class="lisk" data-i18n="监听">监听</span>
+    <span class="lisv" id="lisAddr">-</span>
+    <span class="lissub" id="lisSub"></span>
+    <span class="spacer"></span>
+    <label class="sw" id="swMainWrap">
+      <input type="checkbox" id="swMain" onchange="toggleListen(this.checked)">
+      <span class="track"><i></i></span>
+      <span class="swtxt" id="swMainTxt" data-i18n="对外服务">对外服务</span>
+    </label>
+  </div>
   <div class="kpis">
     <div class="kpi"><span class="kpi-k" data-i18n="上游在线">上游在线</span><span class="kpi-v" id="kUps">-</span><span class="kpi-s" id="kUpsSub">-</span></div>
     <div class="kpi accent"><span class="kpi-k" data-i18n="聚合模型">聚合模型</span><span class="kpi-v" id="kModels">-</span><span class="kpi-s" id="kModelsSub">-</span></div>
@@ -444,6 +495,14 @@
       <section>
         <h2><span class="title" data-i18n="监听">监听</span><span class="spacer mono" id="listenNow">-</span></h2>
         <div class="formv">
+          <div class="lisrow">
+            <label class="sw" id="swSetWrap">
+              <input type="checkbox" id="swSet" onchange="toggleListen(this.checked)">
+              <span class="track"><i></i></span>
+              <span class="swtxt" data-i18n="对外监听">对外监听</span>
+            </label>
+            <span class="lisstate" id="lisState">-</span>
+          </div>
           <div class="grid2">
             <div><label data-i18n="地址">地址</label><input id="c_host" placeholder="127.0.0.1" /></div>
             <div><label data-i18n="端口">端口</label><input id="c_port" type="number" min="1" max="65535" onkeydown="if(event.key==='Enter')saveListen()" /></div>
@@ -454,7 +513,7 @@
           </div>
         </div>
         <div class="stat" id="listenHint"></div>
-        <div class="hint" data-i18n="改完立刻在新地址上生效，进程不退出；原地址会留到在飞请求结束。端口被占用时不会切换，配置也不动。">改完立刻在新地址上生效，进程不退出；原地址会留到在飞请求结束。端口被占用时不会切换，配置也不动。</div>
+        <div class="hint" data-i18n="关掉开关即停止对外服务，进程不退出：此时只有本机能用同一端口的控制页重新打开。改地址立刻在新地址上生效，原地址会留到在飞请求结束；端口被占用时不会切换，配置也不动。">关掉开关即停止对外服务，进程不退出：此时只有本机能用同一端口的控制页重新打开。改地址立刻在新地址上生效，原地址会留到在飞请求结束；端口被占用时不会切换，配置也不动。</div>
       </section>
 
       <section>
@@ -680,6 +739,14 @@ const EN = {
   "探活失败": "Probe failed",
   "暂无请求": "No requests yet",
   "已连接": "Connected",
+  "已停止": "Stopped",
+  "对外服务": "Public service",
+  "对外监听": "Public listening",
+  "OpenAI 兼容端点在 {a}": "OpenAI-compatible endpoint at {a}",
+  "只有本机能用同一端口打开控制页": "Only this machine can open the control page on the same port",
+  "正在监听 {a}": "Listening on {a}",
+  "已停止对外监听，控制页在 {a}": "Public listening stopped; control page at {a}",
+  "操作失败": "Request failed",
   "连接中断": "Disconnected",
   "正在重启…": "Restarting…",
   "重启后未能连上": "Could not reconnect after restart",
@@ -854,6 +921,14 @@ const RU = {
   "探活失败": "Проверка не удалась",
   "暂无请求": "Запросов пока нет",
   "已连接": "Подключено",
+  "已停止": "Остановлено",
+  "对外服务": "Внешний сервис",
+  "对外监听": "Внешнее прослушивание",
+  "OpenAI 兼容端点在 {a}": "OpenAI-совместимая точка: {a}",
+  "只有本机能用同一端口打开控制页": "Страницу управления на этом порту откроет только этот компьютер",
+  "正在监听 {a}": "Прослушивание {a}",
+  "已停止对外监听，控制页在 {a}": "Внешнее прослушивание остановлено, страница управления: {a}",
+  "操作失败": "Не удалось выполнить",
   "连接中断": "Соединение потеряно",
   "正在重启…": "Перезапуск…",
   "重启后未能连上": "Не удалось подключиться после перезапуска",
@@ -1026,6 +1101,14 @@ const FR = {
   "探活失败": "Sonde échouée",
   "暂无请求": "Aucune requête",
   "已连接": "Connecté",
+  "已停止": "Arrêté",
+  "对外服务": "Service public",
+  "对外监听": "Écoute publique",
+  "OpenAI 兼容端点在 {a}": "Point de terminaison compatible OpenAI : {a}",
+  "只有本机能用同一端口打开控制页": "Seul cet ordinateur peut ouvrir la page de contrôle sur ce port",
+  "正在监听 {a}": "Écoute sur {a}",
+  "已停止对外监听，控制页在 {a}": "Écoute publique arrêtée ; page de contrôle : {a}",
+  "操作失败": "Échec de l'opération",
   "连接中断": "Déconnecté",
   "正在重启…": "Redémarrage…",
   "重启后未能连上": "Connexion impossible après le redémarrage",
@@ -1198,6 +1281,14 @@ const DE = {
   "探活失败": "Prüfung fehlgeschlagen",
   "暂无请求": "Noch keine Anfragen",
   "已连接": "Verbunden",
+  "已停止": "Gestoppt",
+  "对外服务": "Öffentlicher Dienst",
+  "对外监听": "Öffentliche Erreichbarkeit",
+  "OpenAI 兼容端点在 {a}": "OpenAI-kompatibler Endpunkt unter {a}",
+  "只有本机能用同一端口打开控制页": "Nur dieser Rechner kann die Steuerseite auf diesem Port öffnen",
+  "正在监听 {a}": "Lauscht auf {a}",
+  "已停止对外监听，控制页在 {a}": "Öffentliche Erreichbarkeit gestoppt; Steuerseite: {a}",
+  "操作失败": "Vorgang fehlgeschlagen",
   "连接中断": "Verbindung getrennt",
   "正在重启…": "Neustart…",
   "重启后未能连上": "Nach dem Neustart keine Verbindung",
@@ -1370,6 +1461,14 @@ const JA = {
   "探活失败": "疎通失敗",
   "暂无请求": "リクエストはまだありません",
   "已连接": "接続済み",
+  "已停止": "停止中",
+  "对外服务": "外部サービス",
+  "对外监听": "外部待ち受け",
+  "OpenAI 兼容端点在 {a}": "OpenAI 互換エンドポイント {a}",
+  "只有本机能用同一端口打开控制页": "同じポートの制御ページはこの端末からのみ開けます",
+  "正在监听 {a}": "{a} で待ち受け中",
+  "已停止对外监听，控制页在 {a}": "外部待ち受けを停止しました。制御ページ: {a}",
+  "操作失败": "操作に失敗しました",
   "连接中断": "接続が切れました",
   "正在重启…": "再起動中…",
   "重启后未能连上": "再起動後に接続できません",
@@ -1542,6 +1641,14 @@ const KO = {
   "探活失败": "상태 확인 실패",
   "暂无请求": "아직 요청 없음",
   "已连接": "연결됨",
+  "已停止": "중지됨",
+  "对外服务": "외부 서비스",
+  "对外监听": "외부 수신",
+  "OpenAI 兼容端点在 {a}": "OpenAI 호환 엔드포인트 {a}",
+  "只有本机能用同一端口打开控制页": "같은 포트의 제어 페이지는 이 PC에서만 열 수 있습니다",
+  "正在监听 {a}": "{a}에서 수신 중",
+  "已停止对外监听，控制页在 {a}": "외부 수신을 중지했습니다. 제어 페이지: {a}",
+  "操作失败": "작업 실패",
   "连接中断": "연결 끊김",
   "正在重启…": "다시 시작 중…",
   "重启后未能连上": "다시 시작 후 연결 실패",
@@ -1726,6 +1833,61 @@ function setConn(kind, text) {
   if (txt) txt.textContent = t(text);
 }
 
+// 监听开关在途时先按用户的意图显示，免得轮询把勾选状态刷回去
+let listenBusyUntil = 0;
+
+function syncListenUI(on, addr) {
+  const busy = Date.now() < listenBusyUntil;
+  ['swMain', 'swSide', 'swSet'].forEach(function (id) {
+    const el = $(id);
+    if (!el) return;
+    if (!busy) el.checked = on;
+    const wrap = el.closest('.sw');
+    if (wrap) wrap.classList.toggle('busy', busy);
+  });
+  if ($('lisBar')) $('lisBar').classList.toggle('on', on);
+  if ($('lisAddr')) {
+    $('lisAddr').textContent = on ? addr : t('已停止');
+    $('lisAddr').classList.toggle('off', !on);
+  }
+  if ($('lisSub')) {
+    $('lisSub').textContent = on
+      ? t('OpenAI 兼容端点在 {a}', {a: addr})
+      : t('只有本机能用同一端口打开控制页');
+  }
+  if ($('lisState')) {
+    $('lisState').textContent = on ? t('正在监听 {a}', {a: addr}) : t('已停止');
+    $('lisState').className = 'lisstate ' + (on ? 'on' : 'off');
+  }
+  if ($('swMainTxt')) $('swMainTxt').textContent = on ? t('对外服务') : t('已停止');
+  if ($('swSideTxt')) $('swSideTxt').textContent = on ? t('监听') : t('已停止');
+}
+
+// 停止监听后这个页面必然失联：同端口上只剩本机控制页，直接跳过去。
+async function toggleListen(on) {
+  listenBusyUntil = Date.now() + 2600;
+  syncListenUI(on, (lastStatus && lastStatus.listen) || '');
+  const r = await fetch('/api/listen', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: !!on})
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    listenBusyUntil = 0;
+    alert(j.error?.message || t('操作失败'));
+    poll();
+    return false;
+  }
+  if (!on) {
+    const ctrl = j.control || location.host;
+    if ($('listenHint')) $('listenHint').textContent = t('已停止对外监听，控制页在 {a}', {a: ctrl});
+    setTimeout(function () { location.href = 'http://' + ctrl; }, 900);
+    return true;
+  }
+  listenBusyUntil = 0;
+  poll();
+  return true;
+}
+
 // 开关为关闭时，把子参数整块收起，避免误以为可以调
 function syncVis() {
   $('logdetail').classList.toggle('hidden', $('c_log').value !== '1');
@@ -1736,11 +1898,14 @@ function render(st) {
   lastStatus = st;
   $('ver').textContent = st.version;
   $('uptime').textContent = fmtDur(st.uptime_sec);
-  $('listen').textContent = st.listen;
-  if ($('listenNow')) $('listenNow').textContent = st.listen;
+  const onAir = st.listening !== false;
+  const addr = st.listen || '';
+  $('listen').textContent = onAir ? addr : t('已停止');
+  if ($('listenNow')) $('listenNow').textContent = onAir ? addr : t('已停止');
   $('total').textContent = st.requests_total;
   if ($('verSide')) $('verSide').textContent = 'v' + st.version;
-  if ($('listenSide')) $('listenSide').textContent = st.listen;
+  if ($('listenSide')) $('listenSide').textContent = onAir ? addr : t('已停止');
+  syncListenUI(onAir, addr);
 
   const lg = st.log || {};
   const logOn = !!lg.enabled;

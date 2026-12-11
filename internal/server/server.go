@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -34,6 +35,12 @@ type Server struct {
 	stop    func()
 
 	restarting atomic.Bool // 防止重复触发重启
+
+	// 监听开关用：sw 是挂在监听器上的入口，full 是完整路由，
+	// pausedFlag 表示当前只剩回环上的控制页。
+	sw         *switchHandler
+	full       http.Handler
+	pausedFlag atomic.Bool
 }
 
 // SetBuild 注入提交号与构建时间，导出配置时写进文件头。
@@ -81,8 +88,17 @@ func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string
 	}
 }
 
-// Handler 返回完整路由表。
+// Handler 返回完整路由表。返回值是个可切换的入口：
+// 停止监听时它改指向控制页，恢复时再指回来，监听器本身不用重建。
 func (s *Server) Handler() http.Handler {
+	mux := s.routes()
+	s.full = mux
+	s.sw = &switchHandler{}
+	s.sw.Set(mux)
+	return s.sw
+}
+
+func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /v1/models", s.handleModels)
@@ -437,6 +453,8 @@ type statusView struct {
 	ConfigPath    string        `json:"config_path"`
 	ConfigError   string        `json:"config_error"`
 	ConfigErrorAt time.Time     `json:"config_error_at"`
+	Listening     bool          `json:"listening"`
+	Paused        bool          `json:"paused"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -447,7 +465,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) statusView() statusView {
 	msg, at := s.st.LastError()
 	st := s.rt.Snapshot(s.version)
-	if a := s.currentAddr(); a != "" {
+	if a := s.currentAddr(); a != "" && !s.pausedListening() {
 		st.Listen = a
 	}
 	return statusView{
@@ -456,6 +474,8 @@ func (s *Server) statusView() statusView {
 		ConfigPath:    s.st.Path(),
 		ConfigError:   msg,
 		ConfigErrorAt: at,
+		Listening:     !s.pausedListening() && s.currentAddr() != "",
+		Paused:        s.pausedListening(),
 	}
 }
 
@@ -551,11 +571,12 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-// handleListen 单独控制监听：换地址、换端口，进程不退出、改动立即生效。
-// 顺序是先在新地址上起监听，成了才写配置；绑不上则旧监听与配置都保持原样。
+// handleListen 单独控制监听：换地址、换端口、停止与恢复，进程都不退出。
+// 换地址的顺序是先在新地址上起监听，成了才写配置；绑不上则旧监听与配置都保持原样。
 func (s *Server) handleListen(w http.ResponseWriter, r *http.Request) {
 	var p struct {
 		Listen string `json:"listen"`
+		On     *bool  `json:"on"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&p); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
@@ -565,6 +586,41 @@ func (s *Server) handleListen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "listen_unsupported", "当前进程未启用监听控制")
 		return
 	}
+
+	// 开关：on=false 停止对外监听，只在 127.0.0.1 的同端口留控制页。
+	// 恢复走的是控制页自己的接口，这里只做停止。
+	if p.On != nil {
+		if *p.On {
+			if now := s.currentAddr(); now != "" && !s.pausedListening() {
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "listen": now, "listening": true})
+				return
+			}
+			writeErr(w, http.StatusConflict, "listen_paused", "当前只在控制页上，请在控制页里开启监听")
+			return
+		}
+		ctrl := ""
+		if port := portOf(s.currentAddr()); port != "" {
+			ctrl = net.JoinHostPort("127.0.0.1", port)
+		}
+		// 同样先回包：停止监听会把这条连接一起收走。
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "listening": false, "pausing": true, "control": ctrl,
+		})
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		go func() {
+			time.Sleep(150 * time.Millisecond)
+			got, err := s.PauseListening()
+			if err != nil {
+				log.Printf("[listen] 停止对外监听失败: %v", err)
+				return
+			}
+			log.Printf("[listen] 已停止对外监听，控制页 %s", got)
+		}()
+		return
+	}
+
 	addr := strings.TrimSpace(p.Listen)
 	if addr == "" {
 		writeErr(w, http.StatusBadRequest, "invalid_listen", "listen 不能为空，形如 127.0.0.1:8080")

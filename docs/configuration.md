@@ -45,7 +45,7 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `listen` | string | `localhost:8080` | 监听地址，`host:port` 形式。在设置页或 `POST /api/listen` 改完即时生效，不需要重启 |
+| `listen` | string | `localhost:8080` | 监听地址，`host:port` 形式。在设置页或 `POST /api/listen` 改完即时生效，不需要重启。停止对外监听只是运行态，不写这个字段 |
 | `queue_timeout_sec` | int | 30 | 并发全满时的最长排队秒数，超时返回 429 |
 | `probe_interval_sec` | int | 5 | 探活周期，最小 1 |
 
