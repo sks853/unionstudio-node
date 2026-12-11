@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"unionstudio/internal/journal"
+	netlisten "unionstudio/internal/listen"
 	"unionstudio/internal/relaunch"
 	"unionstudio/internal/router"
 	"unionstudio/internal/server"
@@ -99,8 +99,12 @@ func main() {
 	rt.ProbeAll(ctx)
 
 	app := server.New(st, rt, jr, version)
-	app.SetAddr(addr)               // 状态页显示真正监听在哪，-listen 覆盖时不会撒谎
 	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
+
+	// 监听在运行中可切换：先在目标地址上起新监听，成功后才关旧的。
+	ls := netlisten.New(app.Handler())
+	app.SetListen(ls) // 面板改地址、状态页显示实际地址都走这里
+
 	// 面板里的「停止」：走与 Ctrl+C 相同的退出路径，连接排空后进程才结束。
 	app.SetStop(func() {
 		log.Printf("[stop] 收到停止请求")
@@ -111,37 +115,41 @@ func main() {
 	app.SetRestart(func() {
 		log.Printf("[restart] 收到重启请求，启动看护进程后退出")
 		jr.Close()
-		if err := relaunch.Spawn(addr, restartDelay, os.Args[1:]); err != nil {
+		// 看护进程要等的是当前实际监听的端口，不是配置里那个（可能已被页面改过）。
+		if err := relaunch.Spawn(ls.Addr(), restartDelay, os.Args[1:]); err != nil {
 			log.Printf("[restart] 看护进程启动失败，放弃重启: %v", err)
 			return
 		}
 		os.Exit(0)
 	})
 
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           app.Handler(),
-		ReadHeaderTimeout: 15 * time.Second,
-		// 不设 WriteTimeout：流式响应可能持续数分钟。
-		// 空闲长连接给个上界，避免堆积的半开连接一直占着。
-		IdleTimeout: 120 * time.Second,
+	if err := ls.Start(addr); err != nil {
+		log.Fatalf("监听 %s 失败: %v", addr, err)
 	}
+
+	// 手改配置文件里的 listen 同样算数：变了就在运行中切过去，
+	// 切不动（端口被占）只记一行日志，进程继续在原地址服务。
+	st.OnChange(func(c *store.Config, cause error) {
+		if cause != nil || c == nil || strings.TrimSpace(c.Listen) == "" {
+			return
+		}
+		if err := ls.Swap(c.Listen); err != nil {
+			log.Printf("[listen] 配置里的 %s 未能生效: %v", c.Listen, err)
+		}
+	})
 
 	go func() {
 		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdownCtx)
+		_ = ls.Stop()
 	}()
 
-	log.Printf("UnionStudio %s 启动，监听 %s，配置 %s，日志 %v", version, addr, *configPath, cfg.Log.Enabled)
-	if !isLoopbackAddr(addr) {
+	log.Printf("UnionStudio %s 启动，监听 %s，配置 %s，日志 %v", version, ls.Addr(), *configPath, cfg.Log.Enabled)
+	if !isLoopbackAddr(ls.Addr()) {
 		log.Printf("注意：监听在 %s 不是本机回环地址，而管理接口（改配置、重启、上游密钥）没有鉴权，"+
-			"只应在可信网络里这样部署", addr)
+			"只应在可信网络里这样部署", ls.Addr())
 	}
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("服务退出: %v", err)
-	}
+
+	<-ctx.Done()
 	log.Print("已停止")
 }
 

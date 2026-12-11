@@ -236,6 +236,9 @@
   .formv{display:flex;flex-direction:column;gap:11px;padding:14px}
   .formv .hidden{display:none}
   .formv > div > button{width:100%;justify-content:center}
+  /* 同一组的操作按钮横排，免得一列竖着占满整块 */
+  .formv .btnrow{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;white-space:normal}
+  .formv .btnrow > button{width:auto;min-width:118px;justify-content:center}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:11px}
   .stat{color:var(--dim2);font-size:11px;padding:0 14px 12px;line-height:1.7}
   .hint{
@@ -441,10 +444,17 @@
       <section>
         <h2><span class="title" data-i18n="监听">监听</span><span class="spacer mono" id="listenNow">-</span></h2>
         <div class="formv">
-          <div><label data-i18n="地址">地址</label><input id="c_host" placeholder="127.0.0.1" /></div>
-          <div><label data-i18n="端口">端口</label><input id="c_port" type="number" min="1" max="65535" /></div>
-          <div><button data-i18n="保存监听" onclick="saveListen()">保存监听</button></div>
+          <div class="grid2">
+            <div><label data-i18n="地址">地址</label><input id="c_host" placeholder="127.0.0.1" /></div>
+            <div><label data-i18n="端口">端口</label><input id="c_port" type="number" min="1" max="65535" onkeydown="if(event.key==='Enter')saveListen()" /></div>
+          </div>
+          <div class="btnrow">
+            <button data-i18n="应用监听" onclick="saveListen()">应用监听</button>
+            <button class="ghost" data-i18n="恢复默认" onclick="resetListen()">恢复默认</button>
+          </div>
         </div>
+        <div class="stat" id="listenHint"></div>
+        <div class="hint" data-i18n="改完立刻在新地址上生效，进程不退出；原地址会留到在飞请求结束。端口被占用时不会切换，配置也不动。">改完立刻在新地址上生效，进程不退出；原地址会留到在飞请求结束。端口被占用时不会切换，配置也不动。</div>
       </section>
 
       <section>
@@ -492,10 +502,12 @@
       <section>
         <h2><span class="title" data-i18n="服务与配置">服务与配置</span></h2>
         <div class="formv">
-          <div><button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button></div>
-          <div><button class="ghost" data-i18n="导入配置" onclick="pickCfg()">导入配置</button></div>
-          <div><button class="ghost danger" data-i18n="重启服务" onclick="askRestart()">重启服务</button></div>
-          <div><button class="ghost danger" data-i18n="停止服务" onclick="askStop()">停止服务</button></div>
+          <div class="btnrow">
+            <button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button>
+            <button class="ghost" data-i18n="导入配置" onclick="pickCfg()">导入配置</button>
+            <button class="ghost danger" data-i18n="重启服务" onclick="askRestart()">重启服务</button>
+            <button class="ghost danger" data-i18n="停止服务" onclick="askStop()">停止服务</button>
+          </div>
         </div>
         <input type="file" id="cfgpick" class="hidden" accept=".json,application/json" onchange="importCfg(this)" />
         <div class="stat" id="cfghint2"></div>
@@ -592,7 +604,11 @@ const EN = {
   "ID / 名称": "ID / Name",
   "地址": "Address",
   "端口": "Port",
-  "保存监听": "Save listen",
+  "应用监听": "Apply listen",
+  "恢复默认": "Reset to default",
+  "现在监听：{a}": "Listening on: {a}",
+  "监听已切到 {a}，请改用该地址打开面板": "Switched to {a}; open the panel at that address",
+  "切换监听失败": "Failed to switch listening address",
   "端口需在 1..65535 之间": "Port must be 1..65535",
   "停止服务": "Stop service",
   "默认并发": "Default concurrency",
@@ -717,13 +733,11 @@ const EN = {
   "已写 {n} 条 · {sz}": "{n} rows · {sz}",
   "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "File {f}<br>Folder {d}<br>Body cap {cap} · {n} rows · {drop} dropped · {sz} total",
   "配置：{p}": "Config: {p}",
-  "配置：{p} · listen 改动后到「服务」里点重启生效": "Config: {p} · use Restart under Service after changing listen",
   "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Log on: full requests and responses go to {f}, {n} rows written, {d} dropped",
   "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Log off: this table lives in memory and clears on restart. Turn on “Request log” to keep full requests and responses.",
   "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Table off: finished requests are not recorded and nothing is kept in memory. “In progress” is unaffected and still shows running requests.",
   "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Config change rejected; rolled back to the last valid config: {e}",
   "{n} 个模型 · 总并发 {c}": "{n} models · {c} total concurrency",
-  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen changed — restart from Settings → Service to apply",
   '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'When the cap is “unlimited”, requests are not gated and queue at the upstream. Call <span class="mono">/v1/models</span> for the same data.',
   '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'When off, no bodies are captured; forwarding is unaffected. The cap only applies to the log copy (0 = no truncation).',
   '即将重启服务，进行中的请求会中断。': 'Restarting now; requests in flight will be cut off.',
@@ -764,7 +778,11 @@ const RU = {
   "ID / 名称": "ID / Имя",
   "地址": "Адрес",
   "端口": "Порт",
-  "保存监听": "Сохранить адрес",
+  "应用监听": "Применить адрес",
+  "恢复默认": "Вернуть по умолчанию",
+  "现在监听：{a}": "Слушает: {a}",
+  "监听已切到 {a}，请改用该地址打开面板": "Переключено на {a}; откройте панель по этому адресу",
+  "切换监听失败": "Не удалось сменить адрес",
   "端口需在 1..65535 之间": "Порт должен быть 1..65535",
   "停止服务": "Остановить сервис",
   "默认并发": "Параллелизм по умолчанию",
@@ -887,13 +905,11 @@ const RU = {
   "0 = 不清理": "0 = не удалять",
   "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "Файл {f}<br>Папка {d}<br>Лимит записи {cap} · строк {n} · отброшено {drop} · всего {sz}",
   "配置：{p}": "Конфигурация: {p}",
-  "配置：{p} · listen 改动后到「服务」里点重启生效": "Конфигурация: {p} · после смены listen нажмите «Перезапуск» в «Сервисе»",
   "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Журнал вкл: полные запросы и ответы пишутся в {f}, строк {n}, отброшено {d}",
   "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Журнал выкл: таблица только в памяти и очищается при перезапуске. Чтобы сохранять запросы и ответы, включите «Журнал запросов».",
   "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Таблица выкл: завершённые запросы не записываются, данные не хранятся. «Выполняется» не затронуто и показывает активные запросы.",
   "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Изменение отклонено, откат к последней корректной конфигурации: {e}",
   "{n} 个模型 · 总并发 {c}": "Моделей: {n} · всего параллелизма: {c}",
-  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen изменён — перезапустите в «Настройки → Сервис»",
   '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'При «без ограничений» запросы не ограничиваются и встают в очередь у апстрима. Вызов <span class="mono">/v1/models</span> показывает те же данные.',
   '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'Когда выключено, тела запросов не сохраняются; на пересылку это не влияет. Лимит действует только на копию журнала (0 = без обрезки).',
   '即将重启服务，进行中的请求会中断。': 'Сервис перезапускается; активные запросы будут прерваны.',
@@ -934,7 +950,11 @@ const FR = {
   "ID / 名称": "ID / Nom",
   "地址": "Adresse",
   "端口": "Port",
-  "保存监听": "Enregistrer l'écoute",
+  "应用监听": "Appliquer l'écoute",
+  "恢复默认": "Rétablir par défaut",
+  "现在监听：{a}": "Écoute sur : {a}",
+  "监听已切到 {a}，请改用该地址打开面板": "Basculé sur {a} ; ouvrez le panneau à cette adresse",
+  "切换监听失败": "Échec du changement d'écoute",
   "端口需在 1..65535 之间": "Le port doit être entre 1 et 65535",
   "停止服务": "Arrêter le service",
   "默认并发": "Concurrence par défaut",
@@ -1057,13 +1077,11 @@ const FR = {
   "0 = 不清理": "0 = jamais purger",
   "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "Fichier {f}<br>Dossier {d}<br>Limite {cap} · {n} lignes · {drop} ignorées · {sz} au total",
   "配置：{p}": "Configuration : {p}",
-  "配置：{p} · listen 改动后到「服务」里点重启生效": "Configuration : {p} · après un changement de listen, cliquez sur « Redémarrer » dans « Service »",
   "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Journal actif : requêtes et réponses complètes dans {f}, {n} lignes, {d} ignorées",
   "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Journal inactif : ce tableau vit en mémoire et se vide au redémarrage. Activez « Journal des requêtes » pour conserver requêtes et réponses.",
   "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Tableau désactivé : les requêtes terminées ne sont pas enregistrées, rien n’est conservé. « En cours » reste intact et affiche les requêtes actives.",
   "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Modification refusée ; retour à la dernière configuration valide : {e}",
   "{n} 个模型 · 总并发 {c}": "{n} modèles · {c} de concurrence totale",
-  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen modifié — redémarrez depuis « Réglages → Service »",
   '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'Quand la limite est « illimitée », les requêtes ne sont pas filtrées et font la file chez l’amont. Appelez <span class="mono">/v1/models</span> pour les mêmes données.',
   '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'Désactivé, aucun corps n’est capturé ; la transmission n’est pas affectée. La limite ne s’applique qu’à la copie du journal (0 = pas de troncature).',
   '即将重启服务，进行中的请求会中断。': 'Redémarrage en cours ; les requêtes en cours seront interrompues.',
@@ -1104,7 +1122,11 @@ const DE = {
   "ID / 名称": "ID / Name",
   "地址": "Adresse",
   "端口": "Port",
-  "保存监听": "Adresse speichern",
+  "应用监听": "Adresse übernehmen",
+  "恢复默认": "Standard wiederherstellen",
+  "现在监听：{a}": "Lauscht auf: {a}",
+  "监听已切到 {a}，请改用该地址打开面板": "Umgestellt auf {a}; Panel unter dieser Adresse öffnen",
+  "切换监听失败": "Adresswechsel fehlgeschlagen",
   "端口需在 1..65535 之间": "Port muss 1..65535 sein",
   "停止服务": "Dienst stoppen",
   "默认并发": "Standard-Parallelität",
@@ -1227,13 +1249,11 @@ const DE = {
   "0 = 不清理": "0 = nie löschen",
   "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "Datei {f}<br>Ordner {d}<br>Limit {cap} · {n} Zeilen · {drop} verworfen · {sz} gesamt",
   "配置：{p}": "Konfiguration: {p}",
-  "配置：{p} · listen 改动后到「服务」里点重启生效": "Konfiguration: {p} · nach Änderung von listen im „Dienst“ neu starten",
   "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Protokoll an: Anfragen und Antworten komplett in {f}, {n} Zeilen, {d} verworfen",
   "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Protokoll aus: Diese Tabelle liegt nur im Speicher und wird beim Neustart geleert. Für vollständige Anfragen und Antworten „Anfrageprotokoll“ aktivieren.",
   "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Tabelle aus: Abgeschlossene Anfragen werden nicht aufgezeichnet, nichts bleibt im Speicher. „Läuft“ ist unberührt und zeigt aktive Anfragen.",
   "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Änderung abgelehnt; zurück zur letzten gültigen Konfiguration: {e}",
   "{n} 个模型 · 总并发 {c}": "{n} Modelle · {c} Parallelität gesamt",
-  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen geändert — unter „Einstellungen → Dienst“ neu starten",
   '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'Bei „unbegrenzt“ werden Anfragen nicht begrenzt und stellen sich beim Upstream an. <span class="mono">/v1/models</span> zeigt dieselben Daten.',
   '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'Aus: keine Bodies werden erfasst, die Weiterleitung bleibt unberührt. Das Limit gilt nur für die Protokollkopie (0 = keine Kürzung).',
   '即将重启服务，进行中的请求会中断。': 'Dienst wird neu gestartet; laufende Anfragen werden abgebrochen.',
@@ -1274,7 +1294,11 @@ const JA = {
   "ID / 名称": "ID / 名前",
   "地址": "アドレス",
   "端口": "ポート",
-  "保存监听": "待ち受けを保存",
+  "应用监听": "待ち受けを適用",
+  "恢复默认": "既定に戻す",
+  "现在监听：{a}": "待ち受け中：{a}",
+  "监听已切到 {a}，请改用该地址打开面板": "{a} に切り替えました。そのアドレスでパネルを開いてください",
+  "切换监听失败": "待ち受けの切り替えに失敗しました",
   "端口需在 1..65535 之间": "ポートは 1..65535 の範囲で指定してください",
   "停止服务": "サービスを停止",
   "默认并发": "既定の並列数",
@@ -1397,13 +1421,11 @@ const JA = {
   "0 = 不清理": "0 = 削除しない",
   "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "ファイル {f}<br>フォルダー {d}<br>1 件の上限 {cap} · {n} 件 · 破棄 {drop} 件 · 合計 {sz}",
   "配置：{p}": "構成: {p}",
-  "配置：{p} · listen 改动后到「服务」里点重启生效": "構成: {p} · listen 変更後は「サービス」で再起動してください",
   "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "ログ オン: リクエストと応答を {f} に保存、{n} 件、破棄 {d} 件",
   "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "ログ オフ: この表はメモリ上だけにあり、再起動で消えます。リクエストと応答を残すには「リクエストログ」をオンにしてください。",
   "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "表をオフ: 完了したリクエストは記録されず、データも保持しません。「実行中」は影響を受けず、実行中のリクエストは表示されます。",
   "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "構成の変更を拒否し、直前の有効な構成に戻しました: {e}",
   "{n} 个模型 · 总并发 {c}": "{n} モデル · 合計並列 {c}",
-  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen を変更しました。「設定 → サービス」で再起動すると反映されます",
   '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': '上限が「無制限」のとき、リクエストは制限されずアップストリーム側で待ちます。<span class="mono">/v1/models</span> でも同じ情報が見られます。',
   '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'オフのとき本文は保存しません（転送には影響しません）。上限はログの複製だけに作用し、0 は切り詰めなしです。',
   '即将重启服务，进行中的请求会中断。': 'まもなく再起動します。実行中のリクエストは中断されます。',
@@ -1444,7 +1466,11 @@ const KO = {
   "ID / 名称": "ID / 이름",
   "地址": "주소",
   "端口": "포트",
-  "保存监听": "수신 설정 저장",
+  "应用监听": "수신 설정 적용",
+  "恢复默认": "기본값 복원",
+  "现在监听：{a}": "수신 주소: {a}",
+  "监听已切到 {a}，请改用该地址打开面板": "{a}(으)로 전환했습니다. 해당 주소로 패널을 여세요",
+  "切换监听失败": "수신 설정 전환 실패",
   "端口需在 1..65535 之间": "포트는 1..65535 범위여야 합니다",
   "停止服务": "서비스 중지",
   "默认并发": "기본 동시성",
@@ -1567,13 +1593,11 @@ const KO = {
   "0 = 不清理": "0 = 삭제하지 않음",
   "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "파일 {f}<br>폴더 {d}<br>건당 한도 {cap} · {n}건 · 버림 {drop}건 · 합계 {sz}",
   "配置：{p}": "구성: {p}",
-  "配置：{p} · listen 改动后到「服务」里点重启生效": "구성: {p} · listen 변경 후 「서비스」에서 다시 시작해야 적용됩니다",
   "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "로그 켬: 요청과 응답 전체를 {f}에 기록, {n}건, 버림 {d}건",
   "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "로그 끔: 이 표는 메모리에만 있고 다시 시작하면 비워집니다. 요청과 응답을 보관하려면 「요청 로그」를 켜세요.",
   "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "표 끔: 완료된 요청을 기록하지 않고 데이터도 보관하지 않습니다. 「진행 중」은 영향받지 않고 실행 중인 요청을 계속 보여 줍니다.",
   "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "구성 변경이 거부되어 마지막 정상 구성으로 되돌렸습니다: {e}",
   "{n} 个模型 · 总并发 {c}": "모델 {n}개 · 총 동시성 {c}",
-  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen이 변경되었습니다. 「설정 → 서비스」에서 다시 시작해야 적용됩니다",
   '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': '한도가 「무제한」이면 요청을 제한하지 않고 업스트림에서 대기합니다. <span class="mono">/v1/models</span>에서도 같은 정보를 볼 수 있습니다.',
   '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': '끄면 본문을 저장하지 않으며 전달에는 영향이 없습니다. 한도는 로그 사본에만 적용되고 0은 자르지 않음을 뜻합니다.',
   '即将重启服务，进行中的请求会中断。': '곧 다시 시작합니다. 진행 중인 요청은 중단됩니다.',
@@ -1875,7 +1899,7 @@ function render(st) {
   }
 
   $('cfghint').textContent = st.config_path
-    ? t('配置：{p} · listen 改动后到「服务」里点重启生效', {p: st.config_path}) : '';
+    ? t('配置：{p}', {p: st.config_path}) : '';
 
   if (logOn) {
     $('recenthint').textContent = t('日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条',
@@ -1936,8 +1960,7 @@ async function poll() {
 async function postCfg(body) {
   const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
   if (!r.ok) { const j = await r.json(); alert(j.error?.message || t('保存失败')); return false; }
-  const d = await r.json();
-  if (d.restart_required) alert(t('listen 已修改，需要到「设置 → 服务」里点重启才生效'));
+  await r.json();
   poll();
   return true;
 }
@@ -1953,7 +1976,32 @@ async function saveListen() {
   const host = $('c_host').value.trim() || '127.0.0.1';
   const port = parseInt($('c_port').value || '8080', 10);
   if (!(port > 0 && port < 65536)) { alert(t('端口需在 1..65535 之间')); return; }
-  await postCfg({ listen: host + ':' + port });
+  await applyListen(host + ':' + port);
+}
+
+// 恢复本机默认监听，等同手动把地址端口填回 127.0.0.1:8080 再应用。
+function resetListen() {
+  $('c_host').value = '127.0.0.1';
+  $('c_port').value = '8080';
+  applyListen('127.0.0.1:8080');
+}
+
+// 切监听是独立动作：后端先在新地址上起来，成了才写配置，失败则原样不动。
+async function applyListen(addr) {
+  const hint = $('listenHint');
+  const r = await fetch('/api/listen', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({listen: addr})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if (hint) hint.textContent = j.error?.message || t('切换监听失败');
+    return false;
+  }
+  const now = j.listen || addr;
+  if (hint) hint.textContent = t('现在监听：{a}', {a: now});
+  loadCfg();
+  poll();
+  // 换了地址后这个页面多半再也连不上，直接把新地址告诉用户。
+  if (now !== location.host) alert(t('监听已切到 {a}，请改用该地址打开面板', {a: now}));
+  return true;
 }
 
 async function saveLog() {

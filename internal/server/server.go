@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"unionstudio/internal/journal"
+	"unionstudio/internal/listen"
 	"unionstudio/internal/router"
 	"unionstudio/internal/store"
 	"unionstudio/internal/web"
@@ -28,7 +29,7 @@ type Server struct {
 	commit  string
 	builtAt string
 	client  *http.Client
-	addr    string
+	ls      *listen.Server
 	restart func()
 	stop    func()
 
@@ -47,8 +48,17 @@ func (s *Server) SetRestart(fn func()) { s.restart = fn }
 // SetStop 注入停止动作；不注入时停止接口返回 501。
 func (s *Server) SetStop(fn func()) { s.stop = fn }
 
-// SetAddr 记录实际监听地址（可能与配置文件里的不同，比如启动时用 -listen 覆盖）。
-func (s *Server) SetAddr(addr string) { s.addr = addr }
+// SetListen 注入监听管理器：状态页报的是它当前实际绑定的地址，
+// 面板改地址时也直接在它上面切，不需要重启进程。
+func (s *Server) SetListen(ls *listen.Server) { s.ls = ls }
+
+// currentAddr 返回此刻真正在监听的地址；未监听时为空。
+func (s *Server) currentAddr() string {
+	if s.ls == nil {
+		return ""
+	}
+	return s.ls.Addr()
+}
 
 // New 构造 Server。前端页面由 internal/web 内嵌并按模板渲染。
 func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string) *Server {
@@ -91,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/upstreams/{id}", s.handleDeleteUpstream)
 	mux.HandleFunc("POST /api/upstreams/{id}/probe", s.handleProbe)
 	mux.HandleFunc("POST /api/probe-models", s.handleProbeModels)
+	mux.HandleFunc("POST /api/listen", s.handleListen)
 	mux.HandleFunc("POST /api/restart", s.handleRestart)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
 
@@ -436,8 +447,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) statusView() statusView {
 	msg, at := s.st.LastError()
 	st := s.rt.Snapshot(s.version)
-	if s.addr != "" {
-		st.Listen = s.addr
+	if a := s.currentAddr(); a != "" {
+		st.Listen = a
 	}
 	return statusView{
 		Status:        st,
@@ -540,6 +551,46 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
+// handleListen 单独控制监听：换地址、换端口，进程不退出、改动立即生效。
+// 顺序是先在新地址上起监听，成了才写配置；绑不上则旧监听与配置都保持原样。
+func (s *Server) handleListen(w http.ResponseWriter, r *http.Request) {
+	var p struct {
+		Listen string `json:"listen"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&p); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	if s.ls == nil {
+		writeErr(w, http.StatusNotImplemented, "listen_unsupported", "当前进程未启用监听控制")
+		return
+	}
+	addr := strings.TrimSpace(p.Listen)
+	if addr == "" {
+		writeErr(w, http.StatusBadRequest, "invalid_listen", "listen 不能为空，形如 127.0.0.1:8080")
+		return
+	}
+
+	prev := s.ls.Addr()
+	if err := s.ls.Swap(addr); err != nil {
+		writeErr(w, http.StatusConflict, "listen_failed", "无法监听 "+addr+"："+err.Error())
+		return
+	}
+	now := s.ls.Addr()
+
+	cur := s.st.Snapshot()
+	cur.Listen = now
+	if err := s.st.Replace(cur); err != nil {
+		// 写不进配置就把监听切回去，别让「运行态」和「配置文件」对不上。
+		if prev != "" {
+			_ = s.ls.Swap(prev)
+		}
+		writeErr(w, http.StatusBadRequest, "invalid_config", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "listen": now, "previous": prev})
+}
+
 func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 	// 全部用指针：只改请求里带了的字段。早先 Log/Recent 用值类型接收，
 	// 漏传 enabled / keep_days 会被当成 false / 0，等于把日志关掉、把清理关掉。
@@ -564,7 +615,6 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cur := s.st.Snapshot()
-	oldListen := cur.Listen
 	// 显式传了空值 / 0 时直接拒掉：Replace 会先套默认值，否则「清空 listen」
 	// 会被悄悄改成 127.0.0.1:8080，重启后端口让人一头雾水。
 	if p.Listen != nil {
@@ -613,7 +663,21 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 监听地址要即时生效：先在新地址上起监听，绑不上就当场报错，
+	// 配置与旧监听都不动，免得落盘之后重启起不来。
+	prevAddr := s.currentAddr()
+	if cur.Listen != prevAddr {
+		if err := s.swapListen(cur.Listen); err != nil {
+			writeErr(w, http.StatusConflict, "listen_failed", "无法监听 "+cur.Listen+"："+err.Error())
+			return
+		}
+	}
+
 	if err := s.st.Replace(cur); err != nil {
+		// 配置没落盘，监听也别留在新地址上。
+		if prevAddr != "" && prevAddr != s.currentAddr() {
+			_ = s.swapListen(prevAddr)
+		}
 		writeErr(w, http.StatusBadRequest, "invalid_config", err.Error())
 		return
 	}
@@ -622,7 +686,8 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"config":           next,
-		"restart_required": next.Listen != oldListen,
+		"listen":           s.currentAddr(),
+		"restart_required": false,
 	})
 }
 
@@ -816,7 +881,7 @@ func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
 			BuiltAt:      s.builtAt,
 			ExportedAt:   now.UTC().Format(time.RFC3339),
 			ConfigSchema: ConfigSchema,
-			Listen:       s.addr,
+			Listen:       s.currentAddr(),
 		},
 		Config: cfg,
 	}
@@ -900,12 +965,24 @@ func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
 		s.rt.ProbeAll(ctx)
 	}()
 
+	// 文件里若带了另一个监听地址，能当场切就切；端口被占之类才退回重启。
+	needRestart := s.swapListen(saved.Listen) != nil
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":        true,
-		"upstreams": len(saved.Upstreams),
-		// 监听地址只在启动时读一次，导入后若和实际监听不一致，需要重启才生效。
-		"need_restart": saved.Listen != s.addr,
+		"ok":           true,
+		"upstreams":    len(saved.Upstreams),
+		"listen":       s.currentAddr(),
+		"need_restart": needRestart,
 	})
+}
+
+// swapListen 把监听切到 addr，返回错误表示没切成功（旧监听仍在原处）。
+func (s *Server) swapListen(addr string) error {
+	addr = strings.TrimSpace(addr)
+	if s.ls == nil || addr == "" {
+		return nil
+	}
+	return s.ls.Swap(addr)
 }
 
 // fileSafe 把版本号里可能出现的非文件名安全字符去掉，避免跨平台写不出文件。
