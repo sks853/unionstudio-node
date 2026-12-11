@@ -25,12 +25,20 @@ type Server struct {
 	rt      *router.Router
 	jr      *journal.Journal
 	version string
+	commit  string
+	builtAt string
 	web     fs.FS
 	client  *http.Client
 	addr    string
 	restart func()
 
 	restarting atomic.Bool // 防止重复触发重启
+}
+
+// SetBuild 注入提交号与构建时间，导出配置时写进文件头。
+func (s *Server) SetBuild(commit, builtAt string) {
+	s.commit = commit
+	s.builtAt = builtAt
 }
 
 // SetRestart 注入自重启动作；不注入时重启接口返回 501。
@@ -74,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("POST /api/config", s.handlePostConfig)
+	mux.HandleFunc("GET /api/config/export", s.handleExportConfig)
 	mux.HandleFunc("GET /api/upstreams", s.handleListUpstreams)
 	mux.HandleFunc("POST /api/upstreams", s.handlePutUpstream)
 	mux.HandleFunc("DELETE /api/upstreams/{id}", s.handleDeleteUpstream)
@@ -349,6 +358,7 @@ type tailCap struct {
 	dropped int
 }
 
+// Write 追加一段正文，超过上限时丢掉最早的部分。
 func (t *tailCap) Write(p []byte) {
 	if len(p) == 0 {
 		return
@@ -637,6 +647,7 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 		APIKey           *string         `json:"api_key"`
 		Concurrency      *int            `json:"concurrency"`
 		ModelConcurrency *map[string]int `json:"model_concurrency"`
+		DisabledModels   *[]string       `json:"disabled_models"`
 		TimeoutSec       *int            `json:"timeout_sec"`
 		Enabled          *bool           `json:"enabled"`
 	}
@@ -649,10 +660,9 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad_id", "id 不能为空")
 		return
 	}
-	// store 会把 Concurrency<1 兜成 1（为了容错手写配置），接口层不能这样：
-	// 用户填 0 就该报错，而不是悄悄变成 1。
-	if in.Concurrency != nil && (*in.Concurrency < 1 || *in.Concurrency > 64) {
-		writeErr(w, http.StatusBadRequest, "invalid_concurrency", fmt.Sprintf("并发数必须在 1..64 之间，当前 %d", *in.Concurrency))
+	// 并发 0 是合法值，表示不限并发；负数与超过 64 的额度仍视为填错。
+	if in.Concurrency != nil && (*in.Concurrency < 0 || *in.Concurrency > 64) {
+		writeErr(w, http.StatusBadRequest, "invalid_concurrency", fmt.Sprintf("并发数必须在 0..64 之间（0 表示不限），当前 %d", *in.Concurrency))
 		return
 	}
 
@@ -676,6 +686,10 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ModelConcurrency != nil {
 		u.ModelConcurrency = *in.ModelConcurrency
+	}
+	// nil 表示这次不改排除列表；传了就整体覆盖（空数组代表全部恢复）。
+	if in.DisabledModels != nil {
+		u.DisabledModels = *in.DisabledModels
 	}
 	if in.TimeoutSec != nil {
 		u.TimeoutSec = *in.TimeoutSec
@@ -737,6 +751,80 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(raw)
+}
+
+// ---------- 配置导出 ----------
+
+// ConfigSchema 是导出文件里 config 段的结构版本。字段改名、删除或语义变化时 +1；
+// 只新增可选字段不用动，导入端可以忽略不认识的字段。
+const ConfigSchema = 1
+
+// exportMeta 说明这份配置产自哪个产品、哪个构建，供导入时判断能不能直接套用。
+type exportMeta struct {
+	Product        string `json:"product"`
+	ProductID      string `json:"product_id"`
+	Role           string `json:"role"`
+	Version        string `json:"version"`
+	Commit         string `json:"commit"`
+	BuiltAt        string `json:"built_at"`
+	ExportedAt     string `json:"exported_at"`
+	ConfigSchema   int    `json:"config_schema"`
+	Listen         string `json:"listen,omitempty"`
+	ContainsSecret bool   `json:"contains_secrets"`
+}
+
+// exportDoc 是导出文件的整体结构：_export 是自述信息，config 是原样配置。
+type exportDoc struct {
+	Export exportMeta    `json:"_export"`
+	Config *store.Config `json:"config"`
+}
+
+// handleExportConfig 把当前配置连同一段产品元信息打成文件下载。
+// 元信息用下划线开头，与配置字段互不干扰；导入端先读 _export 判断版本再决定怎么落。
+func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
+	cfg := s.st.Snapshot()
+	now := time.Now()
+	doc := exportDoc{
+		Export: exportMeta{
+			Product:        "UnionStudio",
+			ProductID:      "unionstudio",
+			Role:           "gateway",
+			Version:        s.version,
+			Commit:         s.commit,
+			BuiltAt:        s.builtAt,
+			ExportedAt:     now.UTC().Format(time.RFC3339),
+			ConfigSchema:   ConfigSchema,
+			Listen:         s.addr,
+			ContainsSecret: len(cfg.Upstreams) > 0,
+		},
+		Config: cfg,
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "export_failed", err.Error())
+		return
+	}
+	name := fmt.Sprintf("unionstudio-%s-config-%s.json", fileSafe(s.version), now.Format("20060102-150405"))
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(raw, '\n'))
+}
+
+// fileSafe 把版本号里可能出现的非文件名安全字符去掉，避免跨平台写不出文件。
+func fileSafe(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '.', r == '-', r == '_':
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "dev"
+	}
+	return b.String()
 }
 
 // ---------- 小工具 ----------

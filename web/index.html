@@ -33,6 +33,38 @@
   ::-webkit-scrollbar-thumb:hover{background:#35414f}
   ::-webkit-scrollbar-track{background:transparent}
 
+  /* ---------- 布局：左侧导航 + 内容区 ---------- */
+  .shell{position:relative;z-index:1;display:flex;min-height:100vh}
+  .side{
+    width:236px;flex:0 0 236px;display:flex;flex-direction:column;gap:16px;
+    padding:16px 12px 14px;border-right:1px solid var(--line);
+    background:rgba(13,18,24,.72);backdrop-filter:blur(8px);
+    position:sticky;top:0;height:100vh
+  }
+  .side .brand{padding:2px 6px 6px}
+  .side nav{display:flex;flex-direction:column;gap:3px}
+  .side nav a{
+    display:flex;align-items:center;gap:9px;padding:9px 10px;border-radius:8px;
+    color:var(--dim);font-size:13px;text-decoration:none;cursor:pointer;
+    border:1px solid transparent;transition:background .15s,color .15s,border-color .15s
+  }
+  .side nav a .ico{width:16px;text-align:center;opacity:.85}
+  .side nav a:hover{background:var(--panel);color:var(--txt)}
+  .side nav a.active{
+    background:linear-gradient(90deg,rgba(76,141,255,.18),rgba(76,141,255,.04));
+    border-color:rgba(76,141,255,.30);color:#d3e2ff;font-weight:550
+  }
+  .side-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+  .side-foot .pill{align-self:flex-start}
+  .side-foot button{width:100%}
+  .side-meta{font-size:11px;color:var(--dim2);font-family:var(--mono);padding:0 2px;word-break:break-all}
+  .body{flex:1;min-width:0;display:flex;flex-direction:column}
+  .ptitle{display:flex;flex-direction:column;gap:1px;min-width:0;margin-right:auto}
+  .ptitle b{font-size:14px;font-weight:650;letter-spacing:.2px}
+  .ptitle span{font-size:11px;color:var(--dim2)}
+  .page{display:flex;flex-direction:column;gap:14px}
+  .page.hidden{display:none}
+
   /* ---------- 顶栏 ---------- */
   header{
     position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:18px;
@@ -49,6 +81,8 @@
   .brand p{margin:1px 0 0;font-size:10.5px;color:var(--dim2);letter-spacing:.4px}
 
   .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+  .hright{display:flex;align-items:center;gap:10px;margin-left:auto;min-width:0}
+  .hright .pill{flex-shrink:0}
   .chip{
     display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;
     background:var(--panel);border:1px solid var(--line);color:var(--dim);font-size:11.5px;white-space:nowrap
@@ -72,7 +106,7 @@
   @keyframes blink{50%{opacity:.25}}
 
   /* ---------- 主体 ---------- */
-  main{position:relative;z-index:1;padding:18px 22px 40px;display:flex;flex-direction:column;gap:14px;max-width:1560px;margin:0 auto}
+  main{position:relative;z-index:1;padding:18px 22px 40px;display:flex;flex-direction:column;gap:14px;width:100%;max-width:1600px}
   .banner{
     margin:0;padding:10px 14px;border-radius:var(--radius-sm);font-size:12px;line-height:1.6;
     background:rgba(242,181,68,.09);border:1px solid rgba(242,181,68,.34);color:var(--warn)
@@ -193,9 +227,11 @@
   input:disabled{color:var(--dim2);background:var(--panel2);cursor:not-allowed}
   label{display:block;color:var(--dim);font-size:11px;margin-bottom:5px;letter-spacing:.2px}
 
-  /* 参数面板 */
-  .panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+  /* 参数面板：竖排，一项占满整行 */
+  .panels{display:grid;grid-template-columns:1fr;gap:14px;align-items:stretch;max-width:960px}
   .panels > section{display:flex;flex-direction:column;height:100%}
+  .panels .formv{max-width:none}
+  .panels .formv > div > button{width:auto;min-width:160px}
   .formv{display:flex;flex-direction:column;gap:11px;padding:14px}
   .formv .hidden{display:none}
   .formv > div > button{width:100%;justify-content:center}
@@ -238,6 +274,9 @@
   .mbar select{width:auto;min-width:84px}
   .mlist{overflow:auto;padding:0 16px 12px;min-height:70px;max-height:46vh}
   .mlist input{width:84px;text-align:center}
+  .moff{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line2)}
+  .moff .chip-model{gap:6px}
+  .moff button.mini{padding:1px 7px;font-size:11px}
   .mfoot{
     display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;
     border-top:1px solid var(--line);margin-top:auto;background:rgba(0,0,0,.12)
@@ -249,18 +288,28 @@
   .rlist .warnline{color:var(--warn)}
 
   @media (max-width:1080px){
+    .shell{flex-direction:column}
+    .side{
+      width:100%;flex:none;height:auto;position:static;flex-direction:row;align-items:center;
+      gap:12px;padding:10px 12px;overflow-x:auto;border-right:none;border-bottom:1px solid var(--line)
+    }
+    .side .brand{padding:0;flex-shrink:0}
+    .side nav{flex-direction:row;gap:4px}
+    .side-foot{flex-direction:row;align-items:center;margin-top:0;padding-top:0;border-top:none;margin-left:auto}
+    .side-foot button{width:auto}
+    .side-meta{display:none}
     .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
-    .panels{grid-template-columns:1fr}
     header{flex-wrap:wrap;gap:10px}
-    .topright{margin-left:0;width:100%;justify-content:flex-end}
   }
   @media (max-width:720px){
     main{padding:14px 12px 32px}
     header{padding:10px 12px}
     .chips{display:none}
+    .side .brand p{display:none}
     .kpis{grid-template-columns:1fr 1fr}
     .mrow{grid-template-columns:1fr}
     .mrow .wide{grid-column:auto}
+    .panels .formv{max-width:none}
   }
   @media (prefers-reduced-motion:reduce){
     *{animation:none !important;transition:none !important}
@@ -268,174 +317,216 @@
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <span class="mark">US</span>
-    <div>
-      <h1>UnionStudio</h1>
-      <p>多上游聚合网关</p>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">
+      <span class="mark">US</span>
+      <div>
+        <h1>UnionStudio</h1>
+        <p data-i18n="多上游聚合网关">多上游聚合网关</p>
+      </div>
     </div>
-  </div>
-  <div class="chips">
-    <span class="chip">版本 <b id="ver">-</b></span>
-    <span class="chip">运行 <b id="uptime">-</b></span>
-    <span class="chip">监听 <b id="listen">-</b></span>
-    <span class="chip">累计 <b id="total">-</b></span>
-    <span class="chip">日志 <b id="logstate" class="off">-</b></span>
-  </div>
-  <div class="topright">
-    <span class="pill" id="conn">连接中…</span>
-    <button class="ghost" id="restartBtn" onclick="askRestart()">重启服务</button>
+    <nav id="nav">
+      <a data-page="dash" class="active" onclick="go('dash')"><span class="ico">▦</span><span data-i18n="面板">面板</span></a>
+      <a data-page="settings" onclick="go('settings')"><span class="ico">⚙</span><span data-i18n="设置">设置</span></a>
+    </nav>
+    <div class="side-foot">
+      <div class="side-meta"><span id="verSide">v-</span> · <span id="listenSide">-</span></div>
+    </div>
+  </aside>
+
+  <div class="body">
+<header>
+  <div class="ptitle"><b id="pageTitle">面板</b><span id="pageSub">上游实例、聚合模型与最近请求</span></div>
+  <div class="hright">
+    <div class="chips">
+      <span class="chip"><span data-i18n="版本">版本</span> <b id="ver">-</b></span>
+      <span class="chip"><span data-i18n="运行">运行</span> <b id="uptime">-</b></span>
+      <span class="chip"><span data-i18n="监听">监听</span> <b id="listen">-</b></span>
+      <span class="chip"><span data-i18n="累计">累计</span> <b id="total">-</b></span>
+      <span class="chip"><span data-i18n="日志">日志</span> <b id="logstate" class="off">-</b></span>
+    </div>
+    <span class="pill" id="conn"><span id="connText" data-i18n="连接中…">连接中…</span></span>
   </div>
 </header>
 
 <main>
   <div id="cfgbad" class="banner hidden"></div>
 
+  <div class="page" id="page-dash">
   <div class="kpis">
-    <div class="kpi"><span class="kpi-k">上游在线</span><span class="kpi-v" id="kUps">-</span><span class="kpi-s" id="kUpsSub">-</span></div>
-    <div class="kpi accent"><span class="kpi-k">聚合模型</span><span class="kpi-v" id="kModels">-</span><span class="kpi-s" id="kModelsSub">-</span></div>
-    <div class="kpi"><span class="kpi-k">在飞请求</span><span class="kpi-v" id="kFlight">-</span><span class="kpi-s" id="kFlightSub">-</span></div>
-    <div class="kpi"><span class="kpi-k">最近请求</span><span class="kpi-v" id="kRecent">-</span><span class="kpi-s" id="kRecentSub">-</span></div>
+    <div class="kpi"><span class="kpi-k" data-i18n="上游在线">上游在线</span><span class="kpi-v" id="kUps">-</span><span class="kpi-s" id="kUpsSub">-</span></div>
+    <div class="kpi accent"><span class="kpi-k" data-i18n="聚合模型">聚合模型</span><span class="kpi-v" id="kModels">-</span><span class="kpi-s" id="kModelsSub">-</span></div>
+    <div class="kpi"><span class="kpi-k" data-i18n="在飞请求">在飞请求</span><span class="kpi-v" id="kFlight">-</span><span class="kpi-s" id="kFlightSub">-</span></div>
+    <div class="kpi"><span class="kpi-k" data-i18n="最近请求">最近请求</span><span class="kpi-v" id="kRecent">-</span><span class="kpi-s" id="kRecentSub">-</span></div>
   </div>
 
   <section>
     <h2>
-      <span class="title">上游实例 <span class="count" id="upsCount">0</span></span>
-      <span class="spacer"><button class="primary mini" onclick="openUp()">+ 新建上游</button></span>
+      <span class="title"><span data-i18n="上游实例">上游实例</span> <span class="count" id="upsCount">0</span></span>
+      <span class="spacer"><button class="primary mini" data-i18n="新建上游" onclick="openUp()">+ 新建上游</button></span>
     </h2>
     <div class="tw">
       <table>
         <thead><tr>
-          <th>状态</th><th>ID / 名称</th><th>地址</th><th class="num">默认并发</th>
-          <th>占用</th><th>模型（在飞/并发）</th><th class="num">探活</th><th></th>
+          <th data-i18n="状态">状态</th><th data-i18n="ID / 名称">ID / 名称</th><th data-i18n="地址">地址</th><th class="num" data-i18n="并发">并发</th>
+          <th data-i18n="占用">占用</th><th data-i18n="模型（在飞/并发）">模型（在飞/并发）</th><th class="num" data-i18n="探活">探活</th><th></th>
         </tr></thead>
         <tbody id="ups"></tbody>
       </table>
     </div>
-    <div class="hint">并发数按（实例 × 模型）计算：一台实例可以同时加载多个模型，各自的并发数可以不同。新建或编辑上游时先获取模型，再逐个填并发数；没单独填的用默认并发。改动立即写回配置文件并生效，不影响正在进行的请求。</div>
+    <div class="hint" data-i18n="并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。">并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。</div>
   </section>
 
   <section>
-    <h2><span class="title">聚合模型</span><span class="spacer"><span id="q"></span></span></h2>
+    <h2><span class="title" data-i18n="聚合模型">聚合模型</span><span class="spacer"><span id="q"></span></span></h2>
     <div class="tw">
       <table>
         <colgroup><col style="width:280px" /><col style="width:130px" /><col style="width:100px" /><col /></colgroup>
         <thead><tr>
-          <th>模型</th><th class="num">并发数</th><th class="num">在飞</th><th>分布</th>
+          <th data-i18n="模型">模型</th><th class="num" data-i18n="并发额度">并发额度</th><th class="num" data-i18n="在飞">在飞</th><th data-i18n="分布">分布</th>
         </tr></thead>
         <tbody id="models"></tbody>
       </table>
     </div>
-    <div class="hint">并发数 = 各实例上该模型的并发之和（同一实例里不同模型可以不同）。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
+    <div class="hint" data-i18n-html='并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。'>并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。</div>
   </section>
 
-  <div class="panels">
-    <section>
-      <h2><span class="title">调度</span></h2>
-      <div class="formv">
-        <div><label>排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
-        <div><label>探活间隔（秒）</label><input id="c_probe" type="number" min="1" max="3600" /></div>
-        <div><button onclick="saveCore()">保存调度参数</button></div>
-      </div>
-      <div class="stat" id="cfghint"></div>
-      <div class="hint">并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。</div>
-    </section>
-
-    <section>
-      <h2><span class="title">请求日志</span><span class="spacer" id="logstate2"></span></h2>
-      <div class="formv">
-        <div><label>记录模式</label><select id="c_log" onchange="syncVis()">
-          <option value="0">关闭（零开销）</option><option value="1">开启（记录完整请求与响应）</option>
-        </select></div>
-        <div id="logdetail" class="hidden">
-          <div><label>日志目录</label><input id="c_logdir" placeholder="logs" /></div>
-          <div class="grid2">
-            <div><label>正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" title="0 = 不截断" /></div>
-            <div><label>保留天数</label><input id="c_logdays" type="number" min="0" max="3650" title="0 = 不清理" /></div>
-          </div>
-        </div>
-        <div><button onclick="saveLog()">保存日志设置</button></div>
-      </div>
-      <div class="stat" id="logstat"></div>
-      <div class="hint">关闭时不采集正文、不落盘，转发路径零额外开销。上限只作用于日志副本（0 = 不截断），转发内容始终完整。<br>请求保留头部、响应保留尾部，被裁的一侧打 <span class="mono">req_truncated</span> / <span class="mono">resp_truncated</span>。</div>
-    </section>
-
-    <section>
-      <h2><span class="title">近期记录</span><span class="spacer" id="recstate2"></span></h2>
-      <div class="formv">
-        <div><label>最近请求面板</label><select id="c_recent">
-          <option value="1">显示</option><option value="0">关闭（不记录，降低开销）</option>
-        </select></div>
-        <div id="recentLimitCell"><label>保留条数（0=默认滚动）</label><input id="c_recentlimit" type="number" min="0" max="20000" /></div>
-        <div><button onclick="saveRecent()">保存记录设置</button></div>
-      </div>
-      <div class="hint">关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。</div>
-    </section>
-  </div>
-
   <section id="flightSec" class="hidden">
-    <h2><span class="title"><span class="live"></span>进行中 <span class="count" id="flightcount">0</span></span><span class="spacer" id="flightinfo"></span></h2>
+    <h2><span class="title"><span class="live"></span><span data-i18n="进行中">进行中</span> <span class="count" id="flightcount">0</span></span><span class="spacer" id="flightinfo"></span></h2>
     <div class="tw">
       <table>
         <thead><tr>
-          <th>模型</th><th>上游</th><th>路径</th><th class="num">已运行</th><th class="num">已回写</th>
+          <th data-i18n="模型">模型</th><th data-i18n="上游">上游</th><th data-i18n="路径">路径</th><th class="num" data-i18n="已运行">已运行</th><th class="num" data-i18n="已回写">已回写</th>
         </tr></thead>
         <tbody id="flight"></tbody>
       </table>
     </div>
-    <div class="hint">请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。</div>
+    <div class="hint" data-i18n="请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。">请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。</div>
   </section>
 
   <section id="recentSec">
-    <h2><span class="title">最近请求</span><span class="spacer" id="recentinfo"></span></h2>
+    <h2><span class="title" data-i18n="最近请求">最近请求</span><span class="spacer" id="recentinfo"></span></h2>
     <div class="tw" style="max-height:460px">
       <table id="recentTable">
         <thead><tr>
-          <th>时间</th><th>模型</th><th>上游</th><th>路径</th>
-          <th class="num">状态</th><th class="num">排队</th><th class="num">首字节</th><th class="num">耗时</th><th class="num">字节</th>
+          <th data-i18n="时间">时间</th><th data-i18n="模型">模型</th><th data-i18n="上游">上游</th><th data-i18n="路径">路径</th>
+          <th class="num" data-i18n="状态">状态</th><th class="num" data-i18n="排队">排队</th><th class="num" data-i18n="首字节">首字节</th><th class="num" data-i18n="耗时">耗时</th><th class="num" data-i18n="字节">字节</th>
         </tr></thead>
         <tbody id="recent"></tbody>
       </table>
     </div>
     <div class="hint" id="recenthint"></div>
   </section>
+  </div><!-- /page-dash -->
+
+  <div class="page hidden" id="page-settings">
+    <div class="panels">
+      <section>
+        <h2><span class="title" data-i18n="界面语言">界面语言</span></h2>
+        <div class="formv">
+          <div><label data-i18n="语言">语言</label><select id="c_lang" onchange="setLang(this.value)">
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+            <option value="ru">Русский</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+          </select></div>
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="调度">调度</span></h2>
+        <div class="formv">
+          <div><label data-i18n="排队超时（秒）">排队超时（秒）</label><input id="c_queue" type="number" min="1" max="3600" /></div>
+          <div><label data-i18n="探活间隔（秒）">探活间隔（秒）</label><input id="c_probe" type="number" min="1" max="3600" /></div>
+          <div><button data-i18n="保存调度参数" onclick="saveCore()">保存调度参数</button></div>
+        </div>
+        <div class="stat" id="cfghint"></div>
+        <div class="hint" data-i18n="并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。">并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。</div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="请求日志">请求日志</span><span class="spacer" id="logstate2"></span></h2>
+        <div class="formv">
+          <div><label data-i18n="记录模式">记录模式</label><select id="c_log" onchange="syncVis()">
+            <option value="0" data-i18n="关闭（零开销）">关闭（零开销）</option><option value="1" data-i18n="开启（记录完整请求与响应）">开启（记录完整请求与响应）</option>
+          </select></div>
+          <div id="logdetail" class="hidden">
+            <div><label data-i18n="日志目录">日志目录</label><input id="c_logdir" placeholder="logs" /></div>
+            <div class="grid2">
+              <div><label data-i18n="正文上限（字节）">正文上限（字节）</label><input id="c_logmax" type="number" min="0" max="16777216" data-i18n-title="0 = 不截断" title="0 = 不截断" /></div>
+              <div><label data-i18n="保留天数">保留天数</label><input id="c_logdays" type="number" min="0" max="3650" data-i18n-title="0 = 不清理" title="0 = 不清理" /></div>
+            </div>
+          </div>
+          <div><button data-i18n="保存日志设置" onclick="saveLog()">保存日志设置</button></div>
+        </div>
+        <div class="stat" id="logstat"></div>
+        <div class="hint" data-i18n-html='关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。'>关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。</div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="近期记录">近期记录</span><span class="spacer" id="recstate2"></span></h2>
+        <div class="formv">
+          <div><label data-i18n="最近请求面板">最近请求面板</label><select id="c_recent">
+            <option value="1" data-i18n="显示">显示</option><option value="0" data-i18n="关闭（不记录，降低开销）">关闭（不记录，降低开销）</option>
+          </select></div>
+          <div id="recentLimitCell"><label data-i18n="保留条数（0=默认滚动）">保留条数（0=默认滚动）</label><input id="c_recentlimit" type="number" min="0" max="20000" /></div>
+          <div><button data-i18n="保存记录设置" onclick="saveRecent()">保存记录设置</button></div>
+        </div>
+        <div class="hint" data-i18n="关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。">关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。</div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="服务与配置">服务与配置</span></h2>
+        <div class="formv">
+          <div><button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button></div>
+          <div><button class="ghost danger" data-i18n="重启服务" onclick="askRestart()">重启服务</button></div>
+        </div>
+        <div class="hint" data-i18n="重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。">重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。</div>
+        <div class="hint" data-i18n="导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。">导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。</div>
+      </section>
+    </div>
+  </div><!-- /page-settings -->
 </main>
+</div><!-- /body -->
+</div><!-- /shell -->
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mtitle">
   <div class="sheet">
     <h3><span id="mtitle">新建上游</span><span class="spacer mono" id="mstate"></span></h3>
     <div class="mrow">
       <div><label>ID</label><input id="m_id" placeholder="a" /></div>
-      <div><label>名称</label><input id="m_name" placeholder="实例 A" /></div>
+      <div><label data-i18n="名称">名称</label><input id="m_name" placeholder="实例 A" /></div>
       <div class="wide"><label>Base URL</label><input id="m_url" placeholder="http://192.168.1.10:8000/v1" /></div>
-      <div><label>API Key</label><input id="m_key" placeholder="可留空" /></div>
-      <div><label>默认并发（没单独配置的模型用它）</label><input id="m_concurrency" type="number" min="1" value="1" /></div>
+      <div><label>API Key</label><input id="m_key" data-i18n-ph="可留空" placeholder="可留空" /></div>
     </div>
     <div class="mbar">
-      <button class="ghost" onclick="fetchModels()">获取模型</button>
+      <button class="ghost" data-i18n="获取模型" onclick="fetchModels()">获取模型</button>
       <span class="stat" id="mhint" style="padding:0"></span>
-      <label class="switch">启用 <select id="m_enabled" style="width:auto"><option value="1">是</option><option value="0">否</option></select></label>
+      <label class="switch"><span data-i18n="启用">启用</span> <select id="m_enabled" style="width:auto"><option value="1" data-i18n="是">是</option><option value="0" data-i18n="否">否</option></select></label>
     </div>
     <div class="mlist" id="mlist"></div>
     <div class="mfoot">
-      <button onclick="closeUp()">取消</button>
-      <button class="primary" onclick="saveUp()">保存</button>
+      <button data-i18n="取消" onclick="closeUp()">取消</button>
+      <button class="primary" data-i18n="保存" onclick="saveUp()">保存</button>
     </div>
   </div>
 </div>
 
 <div id="rmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rtitle2">
   <div class="sheet" style="width:min(470px,100%)">
-    <h3><span id="rtitle2">重启服务</span><span class="spacer mono" id="rtitle"></span></h3>
+    <h3><span id="rtitle2" data-i18n="重启服务">重启服务</span><span class="spacer mono" id="rtitle"></span></h3>
     <div class="rlist">
-      <div class="row">即将退出当前进程，由看护进程等待 <b>5 秒</b> 后用同一份配置重新拉起。</div>
-      <div class="row">正在进行的请求会被<b class="warnline">直接中断</b>，不计入最近请求，也不影响上游模型本身。</div>
-      <div class="row">配置已落盘、日志队列会先冲掉；重启期间本页会短暂显示「连接中断」，恢复后自动刷新。</div>
+      <div class="row" data-i18n-html='即将重启服务，进行中的请求会中断。'>即将重启服务，进行中的请求会中断。</div>
+      <div class="row" data-i18n-html='正在进行的请求会被直接中断，不影响上游模型本身。'>正在进行的请求会被直接中断，不影响上游模型本身。</div>
+      <div class="row" data-i18n="重启期间本页会短暂显示「连接中断」，恢复后自动刷新。">重启期间本页会短暂显示「连接中断」，恢复后自动刷新。</div>
     </div>
     <div class="mfoot">
-      <button onclick="closeRestart()">取消</button>
-      <button class="godanger" id="rgo" disabled onclick="doRestart()">确认重启</button>
+      <button data-i18n="取消" onclick="closeRestart()">取消</button>
+      <button class="godanger" id="rgo" disabled data-i18n="确认重启" onclick="doRestart()">确认重启</button>
     </div>
   </div>
 </div>
@@ -450,7 +541,7 @@ const fmtDur = s => {
 };
 const fmtTime = iso => {
   const d = new Date(iso);
-  return isNaN(d) ? '-' : d.toLocaleTimeString('zh-CN', {hour12:false});
+  return isNaN(d) ? '-' : d.toLocaleTimeString(LOCALE[LANG] || 'en-GB', {hour12:false});
 };
 const fmtBytes = n => {
   if (!n) return '0 B';
@@ -461,16 +552,1105 @@ const fmtBytes = n => {
 // 状态码配色：2xx 绿、3xx 蓝、4xx 黄、5xx 红
 const codeCls = s => s >= 500 ? 's5' : s >= 400 ? 's4' : s >= 300 ? 's3' : 's2';
 
+// ---------- 多语言 ----------
+// key 直接用中文原文：中文模式零成本，英文模式查表；没收录的串原样显示。
+const EN = {
+  "多上游聚合网关": "Multi-upstream gateway",
+  "面板": "Dashboard",
+  "设置": "Settings",
+  "服务与配置": "Service & config",
+  "导出配置": "Export config",
+  "重启服务": "Restart",
+  "版本": "Version",
+  "运行": "Uptime",
+  "监听": "Listen",
+  "累计": "Total",
+  "日志": "Log",
+  "上游在线": "Upstreams online",
+  "聚合模型": "Aggregate models",
+  "在飞请求": "In flight",
+  "最近请求": "Recent requests",
+  "上游实例": "Upstreams",
+  "新建上游": "+ New upstream",
+  "状态": "State",
+  "ID / 名称": "ID / Name",
+  "地址": "Address",
+  "默认并发": "Default concurrency",
+  "并发": "Concurrency",
+  "不限": "Unlimited",
+  "占用": "Load",
+  "模型（在飞/并发）": "Model (inflight/cap)",
+  "探活": "Probe",
+  "并发额度": "Concurrency cap",
+  "并发数": "Concurrency",
+  "在飞": "Inflight",
+  "分布": "Distribution",
+  "进行中": "In progress",
+  "模型": "Model",
+  "上游": "Upstream",
+  "路径": "Path",
+  "已运行": "Elapsed",
+  "已回写": "Returned",
+  "时间": "Time",
+  "排队": "Queue",
+  "首字节": "TTFT",
+  "耗时": "Duration",
+  "字节": "Bytes",
+  "调度": "Scheduling",
+  "排队超时（秒）": "Queue timeout (s)",
+  "探活间隔（秒）": "Probe interval (s)",
+  "保存调度参数": "Save scheduling",
+  "请求日志": "Request log",
+  "记录模式": "Record mode",
+  "关闭（零开销）": "Off (zero overhead)",
+  "开启（记录完整请求与响应）": "On (record full request and response)",
+  "日志目录": "Log folder",
+  "正文上限（字节）": "Body cap (bytes)",
+  "保留天数": "Keep days",
+  "保存日志设置": "Save log settings",
+  "近期记录": "Recent table",
+  "最近请求面板": "Recent requests table",
+  "显示": "Show",
+  "关闭（不记录，降低开销）": "Off (no recording, lower overhead)",
+  "保留条数（0=默认滚动）": "Keep rows (0 = rolling default)",
+  "保存记录设置": "Save recents",
+  "ID": "ID",
+  "名称": "Name",
+  "默认并发（没单独配置的模型用它）": "Default concurrency (for models without one)",
+  "恢复": "Restore",
+  "已排除 {n} 个模型，它们不在可用池里：": "Excluded {n} model(s) — not in the pool:",
+  "获取到 {n} 个模型，其中 {m} 个已排除": "Fetched {n} models, {m} excluded",
+  "在飞 {n} · 不限并发": "{n} in flight · unlimited",
+  "该模型在这台实例上已不可用；恢复后自动回到池里": "This model is not available on this upstream anymore; it returns to the pool once available again",
+  "全部不限并发": "All unlimited",
+  "限流额度 {n}": "Cap total {n}",
+  " · {n} 条不限": " · {n} unlimited",
+  "{n} 条不限": "{n} unlimited",
+  "获取模型": "Fetch models",
+  "启用": "Enabled",
+  "是": "Yes",
+  "否": "No",
+  "取消": "Cancel",
+  "保存": "Save",
+  "确认重启": "Restart now",
+  "编辑": "Edit",
+  "删除": "Delete",
+  "移除": "Remove",
+  "在线": "Online",
+  "离线": "Offline",
+  "停用": "Disabled",
+  "失联": "Missing",
+  "无": "None",
+  "探活失败": "Probe failed",
+  "暂无请求": "No requests yet",
+  "已连接": "Connected",
+  "连接中断": "Disconnected",
+  "正在重启…": "Restarting…",
+  "重启后未能连上": "Could not reconnect after restart",
+  "连接中…": "Connecting…",
+  "未启用": "Disabled",
+  "滚动显示": "Rolling window",
+  "已关闭": "Off",
+  "全部启用": "All enabled",
+  "暂无可用模型": "No models available",
+  "面板已关闭": "Table turned off",
+  "还没有配置上游": "No upstreams configured yet",
+  "还没有配置上游，点右上角「新建上游」开始": "No upstreams yet — click “+ New upstream” to start",
+  "没有可用模型，检查上游是否加载了模型": "No models available; check whether upstreams have models loaded",
+  "先填 Base URL": "Fill in the Base URL first",
+  "正在获取…": "Fetching…",
+  "获取失败：": "Fetch failed: ",
+  "保存失败": "Save failed",
+  "还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。": "No models enabled yet. Fill in the URL, click “Fetch models”, then remove the ones you don’t want.",
+  "可留空": "optional",
+  "已配置，留空则不修改": "already set; leave empty to keep",
+  "实时刷新 · 2s": "Live · 2s",
+  "累计开始 {n}": "Started {n} total",
+  "已完成 {n}": "Completed {n}",
+  "总并发 {n}": "{n} total concurrency",
+  "{n} 台停用": "{n} disabled",
+  "开启 · {n} 条": "On · {n} rows",
+  "已写 {n} 条 · {sz}": "{n} rows · {sz}",
+  "保留 {n} 条": "Keep {n} rows",
+  "保留最近 {n} 条 · 表格最多显示 200 条": "Keep last {n} · table shows up to 200",
+  "滚动显示 · 默认 {n} 条窗口": "Rolling · default window of {n}",
+  "在飞 {n} / 并发 {cap}": "inflight {n} / cap {cap}",
+  "在飞 {n} / 总并发 {cap}": "inflight {n} / total cap {cap}",
+  "失联 · 并发 {n}": "missing · cap {n}",
+  "该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用": "This model is unavailable on this upstream; its concurrency is kept and reused once it returns",
+  "编辑上游 {id}": "Edit upstream {id}",
+  "当前 {n} 条进行中": "{n} requests in flight",
+  "当前无进行中请求": "No requests in flight",
+  "确认重启（{n}）": "Restart now ({n})",
+  "获取到 {n} 个模型": "Fetched {n} models",
+  "，另有 {n} 个失联": ", {n} more missing",
+  "ID 与 Base URL 必填": "ID and Base URL are required",
+  "ID {id} 已存在，请换一个，或在该行点「编辑」": "ID {id} already exists — pick another, or click “Edit” on that row",
+  "删除上游 {id} ?": "Delete upstream {id}?",
+  "上游实例、聚合模型与最近请求": "Upstreams, aggregate models and recent requests",
+  "调度、请求日志、近期记录与服务": "Scheduling, request log, recent table and service",
+  "关闭": "Off",
+  "不截断": "no cap",
+  "0 = 不截断": "0 = no truncation",
+  "0 = 不清理": "0 = never purge",
+  "开启 · {n} 条": "On · {n} rows",
+  "已写 {n} 条 · {sz}": "{n} rows · {sz}",
+  "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "File {f}<br>Folder {d}<br>Body cap {cap} · {n} rows · {drop} dropped · {sz} total",
+  "配置：{p}": "Config: {p}",
+  "配置：{p} · listen 改动后到「服务」里点重启生效": "Config: {p} · use Restart under Service after changing listen",
+  "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Log on: full requests and responses go to {f}, {n} rows written, {d} dropped",
+  "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Log off: this table lives in memory and clears on restart. Turn on “Request log” to keep full requests and responses.",
+  "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Table off: finished requests are not recorded and nothing is kept in memory. “In progress” is unaffected and still shows running requests.",
+  "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Config change rejected; rolled back to the last valid config: {e}",
+  "{n} 个模型 · 总并发 {c}": "{n} models · {c} total concurrency",
+  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen changed — restart from Settings → Service to apply",
+  '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'When the cap is “unlimited”, requests are not gated and queue at the upstream. Call <span class="mono">/v1/models</span> for the same data.',
+  '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'When off, no bodies are captured; forwarding is unaffected. The cap only applies to the log copy (0 = no truncation).',
+  '即将重启服务，进行中的请求会中断。': 'Restarting now; requests in flight will be cut off.',
+  '正在进行的请求会被直接中断，不影响上游模型本身。': 'In-flight requests are cut immediately; upstream models are unaffected.',
+  "重启期间本页会短暂显示「连接中断」，恢复后自动刷新。": "This page briefly shows “Disconnected” during the restart, then refreshes automatically.",
+  "并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。": "Concurrency is no longer set by hand: it defaults to unlimited (0), so every request is admitted and queues at the upstream. In the edit sheet you can remove individual models from the pool — removed models disappear from the aggregate view and can be restored there too. Changes are written to the config file and take effect immediately without disturbing in-flight requests.",
+  "请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。": "A request shows up here as soon as it arrives and moves to “Recent requests” below only when it finishes. Long streaming runs appear only in this table while active.",
+  "并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。": "When every slot is busy, a request queues at most this long before returning 429; the probe interval controls how often the model list refreshes.",
+  "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "When off, finished requests are not recorded and the “Recent requests” block collapses; “In progress” is unaffected.",
+  "服务": "Service",
+  "界面语言": "Interface language",
+  "语言": "Language",
+  "界面语言、调度、请求日志、近期记录与服务": "Language, scheduling, request log, recent table and service",
+  "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Restarting cuts in-flight requests. Config and logs are flushed first, then the service comes back automatically.",
+  '导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。': 'The exported file header records version and build info so you can tell whether it is compatible before importing. The config section holds upstream API keys in clear text; strip them before sharing.'
+};
+const RU = {
+  "多上游聚合网关": "Мультиапстрим-шлюз",
+  "面板": "Панель",
+  "设置": "Настройки",
+  "服务与配置": "Сервис и конфигурация",
+  "导出配置": "Экспорт конфигурации",
+  "重启服务": "Перезапуск",
+  "版本": "Версия",
+  "运行": "Аптайм",
+  "监听": "Слушает",
+  "累计": "Всего",
+  "日志": "Журнал",
+  "上游在线": "Апстримы онлайн",
+  "聚合模型": "Сводные модели",
+  "在飞请求": "В полёте",
+  "最近请求": "Последние запросы",
+  "上游实例": "Апстримы",
+  "新建上游": "+ Новый апстрим",
+  "状态": "Статус",
+  "ID / 名称": "ID / Имя",
+  "地址": "Адрес",
+  "默认并发": "Параллелизм по умолчанию",
+  "并发": "Параллелизм",
+  "不限": "Без ограничений",
+  "占用": "Загрузка",
+  "模型（在飞/并发）": "Модель (в полёте/лимит)",
+  "探活": "Проверка",
+  "并发额度": "Лимит параллелизма",
+  "并发数": "Параллелизм",
+  "在飞": "В полёте",
+  "分布": "Распределение",
+  "进行中": "Выполняется",
+  "模型": "Модель",
+  "上游": "Апстрим",
+  "路径": "Путь",
+  "已运行": "Длительность",
+  "已回写": "Отдано",
+  "时间": "Время",
+  "排队": "Очередь",
+  "首字节": "TTFT",
+  "耗时": "Время",
+  "字节": "Байты",
+  "调度": "Планирование",
+  "排队超时（秒）": "Таймаут очереди (с)",
+  "探活间隔（秒）": "Интервал проверки (с)",
+  "保存调度参数": "Сохранить планирование",
+  "请求日志": "Журнал запросов",
+  "记录模式": "Режим записи",
+  "关闭（零开销）": "Выкл (без накладных расходов)",
+  "开启（记录完整请求与响应）": "Вкл (записывать запрос и ответ целиком)",
+  "日志目录": "Папка журнала",
+  "正文上限（字节）": "Лимит тела (байт)",
+  "保留天数": "Хранить дней",
+  "保存日志设置": "Сохранить журнал",
+  "近期记录": "Последние записи",
+  "最近请求面板": "Таблица последних запросов",
+  "显示": "Показывать",
+  "关闭（不记录，降低开销）": "Выкл (не записывать, меньше нагрузки)",
+  "保留条数（0=默认滚动）": "Хранить строк (0 = по умолчанию)",
+  "保存记录设置": "Сохранить записи",
+  "ID": "ID",
+  "名称": "Имя",
+  "默认并发（没单独配置的模型用它）": "Параллелизм по умолчанию (для моделей без своего)",
+  "恢复": "Вернуть",
+  "已排除 {n} 个模型，它们不在可用池里：": "Исключено моделей: {n} — их нет в пуле:",
+  "获取到 {n} 个模型，其中 {m} 个已排除": "Получено моделей: {n}, исключено: {m}",
+  "在飞 {n} · 不限并发": "{n} в полёте · без ограничений",
+  "该模型在这台实例上已不可用；恢复后自动回到池里": "Модель больше недоступна на этом апстриме; вернётся в пул, когда появится снова",
+  "全部不限并发": "Все без ограничений",
+  "限流额度 {n}": "Суммарный лимит {n}",
+  " · {n} 条不限": " · {n} без ограничений",
+  "{n} 条不限": "{n} без ограничений",
+  "获取模型": "Получить модели",
+  "启用": "Включён",
+  "是": "Да",
+  "否": "Нет",
+  "取消": "Отмена",
+  "保存": "Сохранить",
+  "确认重启": "Перезапустить",
+  "编辑": "Изменить",
+  "删除": "Удалить",
+  "移除": "Убрать",
+  "在线": "Онлайн",
+  "离线": "Офлайн",
+  "停用": "Отключён",
+  "失联": "Пропала",
+  "无": "Нет",
+  "探活失败": "Проверка не удалась",
+  "暂无请求": "Запросов пока нет",
+  "已连接": "Подключено",
+  "连接中断": "Соединение потеряно",
+  "正在重启…": "Перезапуск…",
+  "重启后未能连上": "Не удалось подключиться после перезапуска",
+  "连接中…": "Подключение…",
+  "未启用": "Не включён",
+  "滚动显示": "Скользящее окно",
+  "已关闭": "Выкл",
+  "全部启用": "Все включены",
+  "暂无可用模型": "Нет доступных моделей",
+  "面板已关闭": "Таблица выключена",
+  "还没有配置上游": "Апстримы не настроены",
+  "还没有配置上游，点右上角「新建上游」开始": "Апстримов нет — нажмите «+ Новый апстрим», чтобы начать",
+  "没有可用模型，检查上游是否加载了模型": "Нет доступных моделей; проверьте, загружены ли модели на апстримах",
+  "先填 Base URL": "Сначала укажите Base URL",
+  "正在获取…": "Получение…",
+  "获取失败：": "Ошибка получения: ",
+  "保存失败": "Не удалось сохранить",
+  "还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。": "Включённых моделей нет. Укажите адрес, нажмите «Получить модели» и уберите лишние по одной.",
+  "可留空": "необязательно",
+  "已配置，留空则不修改": "уже задан; оставьте пустым, чтобы не менять",
+  "实时刷新 · 2s": "Онлайн · 2 с",
+  "累计开始 {n}": "Начато: {n}",
+  "已完成 {n}": "Завершено: {n}",
+  "总并发 {n}": "Всего параллелизма: {n}",
+  "{n} 台停用": "Отключено: {n}",
+  "开启 · {n} 条": "Вкл · строк: {n}",
+  "已写 {n} 条 · {sz}": "Строк: {n} · {sz}",
+  "保留 {n} 条": "Хранить строк: {n}",
+  "保留最近 {n} 条 · 表格最多显示 200 条": "Хранить последние {n} · в таблице до 200",
+  "滚动显示 · 默认 {n} 条窗口": "Скользящее окно · по умолчанию {n} строк",
+  "在飞 {n} / 并发 {cap}": "в полёте {n} / лимит {cap}",
+  "在飞 {n} / 总并发 {cap}": "в полёте {n} / общий лимит {cap}",
+  "失联 · 并发 {n}": "пропала · лимит {n}",
+  "该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用": "Модель недоступна на апстриме; настройка параллелизма сохранена и вернётся вместе с ней",
+  "编辑上游 {id}": "Изменить апстрим {id}",
+  "当前 {n} 条进行中": "Выполняется запросов: {n}",
+  "当前无进行中请求": "Активных запросов нет",
+  "确认重启（{n}）": "Перезапустить ({n})",
+  "获取到 {n} 个模型": "Получено моделей: {n}",
+  "，另有 {n} 个失联": ", ещё {n} пропало",
+  "ID 与 Base URL 必填": "ID и Base URL обязательны",
+  "ID {id} 已存在，请换一个，或在该行点「编辑」": "ID {id} уже существует — выберите другой или нажмите «Изменить» в этой строке",
+  "删除上游 {id} ?": "Удалить апстрим {id}?",
+  "上游实例、聚合模型与最近请求": "Апстримы, сводные модели и последние запросы",
+  "调度、请求日志、近期记录与服务": "Планирование, журнал запросов, последние записи и сервис",
+  "关闭": "Выкл",
+  "不截断": "без лимита",
+  "0 = 不截断": "0 = без обрезки",
+  "0 = 不清理": "0 = не удалять",
+  "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "Файл {f}<br>Папка {d}<br>Лимит записи {cap} · строк {n} · отброшено {drop} · всего {sz}",
+  "配置：{p}": "Конфигурация: {p}",
+  "配置：{p} · listen 改动后到「服务」里点重启生效": "Конфигурация: {p} · после смены listen нажмите «Перезапуск» в «Сервисе»",
+  "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Журнал вкл: полные запросы и ответы пишутся в {f}, строк {n}, отброшено {d}",
+  "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Журнал выкл: таблица только в памяти и очищается при перезапуске. Чтобы сохранять запросы и ответы, включите «Журнал запросов».",
+  "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Таблица выкл: завершённые запросы не записываются, данные не хранятся. «Выполняется» не затронуто и показывает активные запросы.",
+  "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Изменение отклонено, откат к последней корректной конфигурации: {e}",
+  "{n} 个模型 · 总并发 {c}": "Моделей: {n} · всего параллелизма: {c}",
+  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen изменён — перезапустите в «Настройки → Сервис»",
+  '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'При «без ограничений» запросы не ограничиваются и встают в очередь у апстрима. Вызов <span class="mono">/v1/models</span> показывает те же данные.',
+  '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'Когда выключено, тела запросов не сохраняются; на пересылку это не влияет. Лимит действует только на копию журнала (0 = без обрезки).',
+  '即将重启服务，进行中的请求会中断。': 'Сервис перезапускается; активные запросы будут прерваны.',
+  '正在进行的请求会被直接中断，不影响上游模型本身。': 'Активные запросы прерываются; модели на апстриме это не затрагивает.',
+  "重启期间本页会短暂显示「连接中断」，恢复后自动刷新。": "Во время перезапуска страница кратко покажет «Соединение потеряно» и обновится сама.",
+  "并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。": "Параллелизм больше не задаётся вручную: по умолчанию без ограничений (0) — все запросы принимаются и стоят в очереди у апстрима. В окне редактирования модели можно убирать из пула по одной; убранные исчезают из сводного вида и возвращаются там же. Изменения сразу пишутся в конфигурацию и не трогают активные запросы.",
+  "请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。": "Запрос появляется здесь сразу и переходит в «Последние запросы» только после завершения. Долгие потоковые запросы видны только в этой таблице.",
+  "并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。": "Когда все слоты заняты, запрос стоит в очереди не дольше этого времени, затем получает 429; интервал проверки задаёт частоту обновления списка моделей.",
+  "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "Когда выключено, завершённые запросы не записываются, блок «Последние запросы» сворачивается; «Выполняется» не затронуто.",
+  "服务": "Сервис",
+  "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Перезапуск прерывает активные запросы. Конфигурация и журнал сначала сбрасываются, затем сервис поднимается сам.",
+  "界面语言": "Язык интерфейса",
+  "语言": "Язык",
+  "界面语言、调度、请求日志、近期记录与服务": "Язык, планирование, журнал запросов, последние записи и сервис",
+  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "В заголовке экспортированного файла записаны версия и данные сборки — по ним видно, совместим ли он. В разделе конфигурации ключи API вышестоящих сервисов хранятся открытым текстом; удалите их перед передачей.",
+};
+const FR = {
+  "多上游聚合网关": "Passerelle multi-amont",
+  "面板": "Tableau de bord",
+  "设置": "Réglages",
+  "服务与配置": "Service et configuration",
+  "导出配置": "Exporter la configuration",
+  "重启服务": "Redémarrer",
+  "版本": "Version",
+  "运行": "Durée",
+  "监听": "Écoute",
+  "累计": "Total",
+  "日志": "Journal",
+  "上游在线": "Amonts en ligne",
+  "聚合模型": "Modèles agrégés",
+  "在飞请求": "En cours",
+  "最近请求": "Requêtes récentes",
+  "上游实例": "Amonts",
+  "新建上游": "+ Nouvel amont",
+  "状态": "État",
+  "ID / 名称": "ID / Nom",
+  "地址": "Adresse",
+  "默认并发": "Concurrence par défaut",
+  "并发": "Concurrence",
+  "不限": "Illimité",
+  "占用": "Charge",
+  "模型（在飞/并发）": "Modèle (en cours/limite)",
+  "探活": "Sonde",
+  "并发额度": "Limite de concurrence",
+  "并发数": "Concurrence",
+  "在飞": "En cours",
+  "分布": "Répartition",
+  "进行中": "En cours",
+  "模型": "Modèle",
+  "上游": "Amont",
+  "路径": "Chemin",
+  "已运行": "Durée",
+  "已回写": "Renvoyé",
+  "时间": "Heure",
+  "排队": "File",
+  "首字节": "TTFT",
+  "耗时": "Durée",
+  "字节": "Octets",
+  "调度": "Ordonnancement",
+  "排队超时（秒）": "Attente max (s)",
+  "探活间隔（秒）": "Intervalle de sonde (s)",
+  "保存调度参数": "Enregistrer l’ordonnancement",
+  "请求日志": "Journal des requêtes",
+  "记录模式": "Mode d’enregistrement",
+  "关闭（零开销）": "Désactivé (sans surcoût)",
+  "开启（记录完整请求与响应）": "Activé (requête et réponse complètes)",
+  "日志目录": "Dossier du journal",
+  "正文上限（字节）": "Limite du corps (octets)",
+  "保留天数": "Jours de rétention",
+  "保存日志设置": "Enregistrer le journal",
+  "近期记录": "Dernières entrées",
+  "最近请求面板": "Tableau des requêtes récentes",
+  "显示": "Afficher",
+  "关闭（不记录，降低开销）": "Désactivé (aucun enregistrement)",
+  "保留条数（0=默认滚动）": "Lignes gardées (0 = défilement par défaut)",
+  "保存记录设置": "Enregistrer",
+  "ID": "ID",
+  "名称": "Nom",
+  "默认并发（没单独配置的模型用它）": "Concurrence par défaut (modèles sans réglage propre)",
+  "恢复": "Restaurer",
+  "已排除 {n} 个模型，它们不在可用池里：": "{n} modèle(s) exclu(s) — absents du pool :",
+  "获取到 {n} 个模型，其中 {m} 个已排除": "{n} modèles récupérés, {m} exclus",
+  "在飞 {n} · 不限并发": "{n} en cours · illimité",
+  "该模型在这台实例上已不可用；恢复后自动回到池里": "Ce modèle n’est plus disponible sur cet amont ; il revient dans le pool dès qu’il réapparaît",
+  "全部不限并发": "Tous illimités",
+  "限流额度 {n}": "Limite totale {n}",
+  " · {n} 条不限": " · {n} illimité(s)",
+  "{n} 条不限": "{n} illimité(s)",
+  "获取模型": "Récupérer les modèles",
+  "启用": "Activé",
+  "是": "Oui",
+  "否": "Non",
+  "取消": "Annuler",
+  "保存": "Enregistrer",
+  "确认重启": "Redémarrer",
+  "编辑": "Modifier",
+  "删除": "Supprimer",
+  "移除": "Retirer",
+  "在线": "En ligne",
+  "离线": "Hors ligne",
+  "停用": "Désactivé",
+  "失联": "Absent",
+  "无": "Aucun",
+  "探活失败": "Sonde échouée",
+  "暂无请求": "Aucune requête",
+  "已连接": "Connecté",
+  "连接中断": "Déconnecté",
+  "正在重启…": "Redémarrage…",
+  "重启后未能连上": "Connexion impossible après le redémarrage",
+  "连接中…": "Connexion…",
+  "未启用": "Désactivé",
+  "滚动显示": "Fenêtre glissante",
+  "已关闭": "Désactivé",
+  "全部启用": "Tous activés",
+  "暂无可用模型": "Aucun modèle disponible",
+  "面板已关闭": "Tableau désactivé",
+  "还没有配置上游": "Aucun amont configuré",
+  "还没有配置上游，点右上角「新建上游」开始": "Aucun amont — cliquez sur « + Nouvel amont »",
+  "没有可用模型，检查上游是否加载了模型": "Aucun modèle disponible ; vérifiez que les amonts ont des modèles chargés",
+  "先填 Base URL": "Renseignez d’abord l’URL de base",
+  "正在获取…": "Récupération…",
+  "获取失败：": "Échec : ",
+  "保存失败": "Échec de l’enregistrement",
+  "还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。": "Aucun modèle activé. Renseignez l’adresse, cliquez sur « Récupérer les modèles », puis retirez ceux dont vous ne voulez pas.",
+  "可留空": "facultatif",
+  "已配置，留空则不修改": "déjà défini ; laissez vide pour conserver",
+  "实时刷新 · 2s": "Direct · 2 s",
+  "累计开始 {n}": "{n} lancées",
+  "已完成 {n}": "{n} terminées",
+  "总并发 {n}": "{n} de concurrence totale",
+  "{n} 台停用": "{n} désactivé(s)",
+  "开启 · {n} 条": "Activé · {n} lignes",
+  "已写 {n} 条 · {sz}": "{n} lignes · {sz}",
+  "保留 {n} 条": "Garder {n} lignes",
+  "保留最近 {n} 条 · 表格最多显示 200 条": "Garder les {n} dernières · 200 lignes max",
+  "滚动显示 · 默认 {n} 条窗口": "Glissant · fenêtre de {n} lignes",
+  "在飞 {n} / 并发 {cap}": "en cours {n} / limite {cap}",
+  "在飞 {n} / 总并发 {cap}": "en cours {n} / limite totale {cap}",
+  "失联 · 并发 {n}": "absent · limite {n}",
+  "该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用": "Modèle indisponible sur cet amont ; sa concurrence est conservée et réappliquée à son retour",
+  "编辑上游 {id}": "Modifier l’amont {id}",
+  "当前 {n} 条进行中": "{n} requêtes en cours",
+  "当前无进行中请求": "Aucune requête en cours",
+  "确认重启（{n}）": "Redémarrer ({n})",
+  "获取到 {n} 个模型": "{n} modèles récupérés",
+  "，另有 {n} 个失联": ", {n} autres absents",
+  "ID 与 Base URL 必填": "ID et URL de base obligatoires",
+  "ID {id} 已存在，请换一个，或在该行点「编辑」": "L’ID {id} existe déjà — choisissez-en un autre ou cliquez sur « Modifier »",
+  "删除上游 {id} ?": "Supprimer l’amont {id} ?",
+  "上游实例、聚合模型与最近请求": "Amonts, modèles agrégés et requêtes récentes",
+  "调度、请求日志、近期记录与服务": "Ordonnancement, journal des requêtes, dernières entrées et service",
+  "关闭": "Désactivé",
+  "不截断": "sans limite",
+  "0 = 不截断": "0 = pas de troncature",
+  "0 = 不清理": "0 = jamais purger",
+  "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "Fichier {f}<br>Dossier {d}<br>Limite {cap} · {n} lignes · {drop} ignorées · {sz} au total",
+  "配置：{p}": "Configuration : {p}",
+  "配置：{p} · listen 改动后到「服务」里点重启生效": "Configuration : {p} · après un changement de listen, cliquez sur « Redémarrer » dans « Service »",
+  "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Journal actif : requêtes et réponses complètes dans {f}, {n} lignes, {d} ignorées",
+  "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Journal inactif : ce tableau vit en mémoire et se vide au redémarrage. Activez « Journal des requêtes » pour conserver requêtes et réponses.",
+  "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Tableau désactivé : les requêtes terminées ne sont pas enregistrées, rien n’est conservé. « En cours » reste intact et affiche les requêtes actives.",
+  "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Modification refusée ; retour à la dernière configuration valide : {e}",
+  "{n} 个模型 · 总并发 {c}": "{n} modèles · {c} de concurrence totale",
+  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen modifié — redémarrez depuis « Réglages → Service »",
+  '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'Quand la limite est « illimitée », les requêtes ne sont pas filtrées et font la file chez l’amont. Appelez <span class="mono">/v1/models</span> pour les mêmes données.',
+  '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'Désactivé, aucun corps n’est capturé ; la transmission n’est pas affectée. La limite ne s’applique qu’à la copie du journal (0 = pas de troncature).',
+  '即将重启服务，进行中的请求会中断。': 'Redémarrage en cours ; les requêtes en cours seront interrompues.',
+  '正在进行的请求会被直接中断，不影响上游模型本身。': 'Les requêtes en cours sont interrompues ; les modèles en amont ne sont pas affectés.',
+  "重启期间本页会短暂显示「连接中断」，恢复后自动刷新。": "Pendant le redémarrage la page affiche brièvement « Déconnecté » puis se rafraîchit.",
+  "并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。": "La concurrence ne se règle plus à la main : par défaut illimitée (0), toutes les requêtes sont admises et font la file chez l’amont. Dans la fenêtre d’édition, retirez des modèles du pool un par un ; les modèles retirés disparaissent de la vue agrégée et peuvent y être restaurés. Les changements sont écrits immédiatement dans la configuration sans perturber les requêtes en cours.",
+  "请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。": "Une requête apparaît ici dès son arrivée et passe dans « Requêtes récentes » à la fin. Les longs flux restent visibles uniquement dans ce tableau.",
+  "并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。": "Quand tous les créneaux sont pris, une requête attend au plus ce délai avant un 429 ; l’intervalle de sonde règle la fréquence de rafraîchissement de la liste des modèles.",
+  "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "Désactivé, les requêtes terminées ne sont plus enregistrées et le bloc « Requêtes récentes » se replie ; « En cours » reste intact.",
+  "服务": "Service",
+  "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Le redémarrage interrompt les requêtes en cours. Configuration et journal sont d’abord écrits, puis le service revient automatiquement.",
+  "界面语言": "Langue de l’interface",
+  "语言": "Langue",
+  "界面语言、调度、请求日志、近期记录与服务": "Langue, ordonnancement, journal des requêtes, dernières entrées et service",
+  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "L’en-tête du fichier exporté indique la version et les informations de build, de quoi vérifier la compatibilité avant l’import. La section de configuration contient les clés API des amonts en clair ; supprimez-les avant de partager.",
+};
+const DE = {
+  "多上游聚合网关": "Multi-Upstream-Gateway",
+  "面板": "Übersicht",
+  "设置": "Einstellungen",
+  "服务与配置": "Dienst & Konfiguration",
+  "导出配置": "Konfiguration exportieren",
+  "重启服务": "Neu starten",
+  "版本": "Version",
+  "运行": "Laufzeit",
+  "监听": "Lauscht auf",
+  "累计": "Gesamt",
+  "日志": "Protokoll",
+  "上游在线": "Upstreams online",
+  "聚合模型": "Aggregierte Modelle",
+  "在飞请求": "In Bearbeitung",
+  "最近请求": "Letzte Anfragen",
+  "上游实例": "Upstreams",
+  "新建上游": "+ Neuer Upstream",
+  "状态": "Status",
+  "ID / 名称": "ID / Name",
+  "地址": "Adresse",
+  "默认并发": "Standard-Parallelität",
+  "并发": "Parallelität",
+  "不限": "Unbegrenzt",
+  "占用": "Auslastung",
+  "模型（在飞/并发）": "Modell (laufend/Limit)",
+  "探活": "Prüfen",
+  "并发额度": "Parallelitätslimit",
+  "并发数": "Parallelität",
+  "在飞": "Laufend",
+  "分布": "Verteilung",
+  "进行中": "Läuft",
+  "模型": "Modell",
+  "上游": "Upstream",
+  "路径": "Pfad",
+  "已运行": "Dauer",
+  "已回写": "Zurückgegeben",
+  "时间": "Zeit",
+  "排队": "Warteschlange",
+  "首字节": "TTFT",
+  "耗时": "Dauer",
+  "字节": "Bytes",
+  "调度": "Planung",
+  "排队超时（秒）": "Wartezeitlimit (s)",
+  "探活间隔（秒）": "Prüfintervall (s)",
+  "保存调度参数": "Planung speichern",
+  "请求日志": "Anfrageprotokoll",
+  "记录模式": "Aufzeichnungsmodus",
+  "关闭（零开销）": "Aus (kein Mehraufwand)",
+  "开启（记录完整请求与响应）": "An (Anfrage und Antwort komplett)",
+  "日志目录": "Protokollordner",
+  "正文上限（字节）": "Body-Limit (Bytes)",
+  "保留天数": "Aufbewahrung (Tage)",
+  "保存日志设置": "Protokoll speichern",
+  "近期记录": "Letzte Einträge",
+  "最近请求面板": "Tabelle letzter Anfragen",
+  "显示": "Anzeigen",
+  "关闭（不记录，降低开销）": "Aus (keine Aufzeichnung, weniger Last)",
+  "保留条数（0=默认滚动）": "Zeilen behalten (0 = Standardfenster)",
+  "保存记录设置": "Einträge speichern",
+  "ID": "ID",
+  "名称": "Name",
+  "默认并发（没单独配置的模型用它）": "Standard-Parallelität (für Modelle ohne eigene)",
+  "恢复": "Zurückholen",
+  "已排除 {n} 个模型，它们不在可用池里：": "{n} Modell(e) ausgeschlossen — nicht im Pool:",
+  "获取到 {n} 个模型，其中 {m} 个已排除": "{n} Modelle geladen, {m} ausgeschlossen",
+  "在飞 {n} · 不限并发": "{n} laufend · unbegrenzt",
+  "该模型在这台实例上已不可用；恢复后自动回到池里": "Dieses Modell ist auf dem Upstream nicht mehr verfügbar; es kommt in den Pool zurück, sobald es wieder da ist",
+  "全部不限并发": "Alle unbegrenzt",
+  "限流额度 {n}": "Gesamtlimit {n}",
+  " · {n} 条不限": " · {n} unbegrenzt",
+  "{n} 条不限": "{n} unbegrenzt",
+  "获取模型": "Modelle laden",
+  "启用": "Aktiv",
+  "是": "Ja",
+  "否": "Nein",
+  "取消": "Abbrechen",
+  "保存": "Speichern",
+  "确认重启": "Neu starten",
+  "编辑": "Bearbeiten",
+  "删除": "Löschen",
+  "移除": "Entfernen",
+  "在线": "Online",
+  "离线": "Offline",
+  "停用": "Deaktiviert",
+  "失联": "Fehlt",
+  "无": "Keine",
+  "探活失败": "Prüfung fehlgeschlagen",
+  "暂无请求": "Noch keine Anfragen",
+  "已连接": "Verbunden",
+  "连接中断": "Verbindung getrennt",
+  "正在重启…": "Neustart…",
+  "重启后未能连上": "Nach dem Neustart keine Verbindung",
+  "连接中…": "Verbinden…",
+  "未启用": "Nicht aktiv",
+  "滚动显示": "Rollierendes Fenster",
+  "已关闭": "Aus",
+  "全部启用": "Alle aktiv",
+  "暂无可用模型": "Keine Modelle verfügbar",
+  "面板已关闭": "Tabelle aus",
+  "还没有配置上游": "Noch keine Upstreams",
+  "还没有配置上游，点右上角「新建上游」开始": "Keine Upstreams — oben rechts auf „+ Neuer Upstream“ klicken",
+  "没有可用模型，检查上游是否加载了模型": "Keine Modelle verfügbar; prüfen, ob die Upstreams Modelle geladen haben",
+  "先填 Base URL": "Zuerst die Base-URL eintragen",
+  "正在获取…": "Wird geladen…",
+  "获取失败：": "Laden fehlgeschlagen: ",
+  "保存失败": "Speichern fehlgeschlagen",
+  "还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。": "Noch keine Modelle aktiv. Adresse eintragen, „Modelle laden“ klicken und unerwünschte einzeln entfernen.",
+  "可留空": "optional",
+  "已配置，留空则不修改": "bereits gesetzt; leer lassen, um beizubehalten",
+  "实时刷新 · 2s": "Live · 2 s",
+  "累计开始 {n}": "{n} gestartet",
+  "已完成 {n}": "{n} abgeschlossen",
+  "总并发 {n}": "{n} Parallelität gesamt",
+  "{n} 台停用": "{n} deaktiviert",
+  "开启 · {n} 条": "An · {n} Zeilen",
+  "已写 {n} 条 · {sz}": "{n} Zeilen · {sz}",
+  "保留 {n} 条": "{n} Zeilen behalten",
+  "保留最近 {n} 条 · 表格最多显示 200 条": "Letzte {n} behalten · Tabelle bis 200",
+  "滚动显示 · 默认 {n} 条窗口": "Rollierend · Standard {n} Zeilen",
+  "在飞 {n} / 并发 {cap}": "laufend {n} / Limit {cap}",
+  "在飞 {n} / 总并发 {cap}": "laufend {n} / Gesamtlimit {cap}",
+  "失联 · 并发 {n}": "fehlt · Limit {n}",
+  "该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用": "Modell auf dem Upstream nicht verfügbar; die Parallelität bleibt gespeichert und gilt wieder, sobald es zurück ist",
+  "编辑上游 {id}": "Upstream {id} bearbeiten",
+  "当前 {n} 条进行中": "{n} Anfragen laufen",
+  "当前无进行中请求": "Keine laufenden Anfragen",
+  "确认重启（{n}）": "Neu starten ({n})",
+  "获取到 {n} 个模型": "{n} Modelle geladen",
+  "，另有 {n} 个失联": ", {n} weitere fehlen",
+  "ID 与 Base URL 必填": "ID und Base-URL sind Pflicht",
+  "ID {id} 已存在，请换一个，或在该行点「编辑」": "ID {id} existiert bereits — andere wählen oder in der Zeile „Bearbeiten“ klicken",
+  "删除上游 {id} ?": "Upstream {id} löschen?",
+  "上游实例、聚合模型与最近请求": "Upstreams, aggregierte Modelle und letzte Anfragen",
+  "调度、请求日志、近期记录与服务": "Planung, Anfrageprotokoll, letzte Einträge und Dienst",
+  "关闭": "Aus",
+  "不截断": "ohne Limit",
+  "0 = 不截断": "0 = keine Kürzung",
+  "0 = 不清理": "0 = nie löschen",
+  "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "Datei {f}<br>Ordner {d}<br>Limit {cap} · {n} Zeilen · {drop} verworfen · {sz} gesamt",
+  "配置：{p}": "Konfiguration: {p}",
+  "配置：{p} · listen 改动后到「服务」里点重启生效": "Konfiguration: {p} · nach Änderung von listen im „Dienst“ neu starten",
+  "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "Protokoll an: Anfragen und Antworten komplett in {f}, {n} Zeilen, {d} verworfen",
+  "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "Protokoll aus: Diese Tabelle liegt nur im Speicher und wird beim Neustart geleert. Für vollständige Anfragen und Antworten „Anfrageprotokoll“ aktivieren.",
+  "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "Tabelle aus: Abgeschlossene Anfragen werden nicht aufgezeichnet, nichts bleibt im Speicher. „Läuft“ ist unberührt und zeigt aktive Anfragen.",
+  "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "Änderung abgelehnt; zurück zur letzten gültigen Konfiguration: {e}",
+  "{n} 个模型 · 总并发 {c}": "{n} Modelle · {c} Parallelität gesamt",
+  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen geändert — unter „Einstellungen → Dienst“ neu starten",
+  '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': 'Bei „unbegrenzt“ werden Anfragen nicht begrenzt und stellen sich beim Upstream an. <span class="mono">/v1/models</span> zeigt dieselben Daten.',
+  '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'Aus: keine Bodies werden erfasst, die Weiterleitung bleibt unberührt. Das Limit gilt nur für die Protokollkopie (0 = keine Kürzung).',
+  '即将重启服务，进行中的请求会中断。': 'Dienst wird neu gestartet; laufende Anfragen werden abgebrochen.',
+  '正在进行的请求会被直接中断，不影响上游模型本身。': 'Laufende Anfragen werden sofort abgebrochen; die Modelle beim Upstream bleiben unberührt.',
+  "重启期间本页会短暂显示「连接中断」，恢复后自动刷新。": "Während des Neustarts zeigt die Seite kurz „Verbindung getrennt“ und lädt danach neu.",
+  "并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。": "Parallelität wird nicht mehr von Hand gesetzt: standardmäßig unbegrenzt (0), jede Anfrage wird angenommen und stellt sich beim Upstream an. Im Bearbeitungsfenster lassen sich Modelle einzeln aus dem Pool entfernen; entfernte Modelle verschwinden aus der aggregierten Ansicht und lassen sich dort zurückholen. Änderungen gehen sofort in die Konfiguration und stören laufende Anfragen nicht.",
+  "请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。": "Eine Anfrage erscheint hier sofort und wechselt erst nach Abschluss zu „Letzte Anfragen“. Lange Streams sind in dieser Zeit nur in dieser Tabelle sichtbar.",
+  "并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。": "Sind alle Plätze belegt, wartet eine Anfrage höchstens so lange und erhält dann 429; das Prüfintervall bestimmt, wie oft die Modellliste aktualisiert wird.",
+  "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "Aus: abgeschlossene Anfragen werden nicht aufgezeichnet, der Block „Letzte Anfragen“ klappt zu; „Läuft“ ist unberührt.",
+  "服务": "Dienst",
+  "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Ein Neustart unterbricht laufende Anfragen. Konfiguration und Protokoll werden zuerst geschrieben, danach startet der Dienst automatisch neu.",
+  "界面语言": "Oberflächensprache",
+  "语言": "Sprache",
+  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "Der Kopf der exportierten Datei enthält Version und Build-Informationen, daran lässt sich die Kompatibilität vor dem Import ablesen. Der Konfigurationsabschnitt enthält API-Schlüssel der Upstreams im Klartext; vor dem Weitergeben entfernen.",
+  "界面语言、调度、请求日志、近期记录与服务": "Sprache, Planung, Anfrageprotokoll, letzte Einträge und Dienst",
+};
+const JA = {
+  "多上游聚合网关": "マルチアップストリームゲートウェイ",
+  "面板": "ダッシュボード",
+  "设置": "設定",
+  "服务与配置": "サービスと構成",
+  "导出配置": "構成をエクスポート",
+  "重启服务": "再起動",
+  "版本": "バージョン",
+  "运行": "稼働時間",
+  "监听": "待ち受け",
+  "累计": "合計",
+  "日志": "ログ",
+  "上游在线": "アップストリーム オンライン",
+  "聚合模型": "集約モデル",
+  "在飞请求": "実行中",
+  "最近请求": "最近のリクエスト",
+  "上游实例": "アップストリーム",
+  "新建上游": "＋アップストリームを追加",
+  "状态": "状態",
+  "ID / 名称": "ID / 名前",
+  "地址": "アドレス",
+  "默认并发": "既定の並列数",
+  "并发": "並列数",
+  "不限": "無制限",
+  "占用": "負荷",
+  "模型（在飞/并发）": "モデル（実行中/上限）",
+  "探活": "疎通確認",
+  "并发额度": "並列上限",
+  "并发数": "並列数",
+  "在飞": "実行中",
+  "分布": "分散",
+  "进行中": "実行中",
+  "模型": "モデル",
+  "上游": "アップストリーム",
+  "路径": "パス",
+  "已运行": "経過",
+  "已回写": "応答済み",
+  "时间": "時刻",
+  "排队": "キュー",
+  "首字节": "TTFT",
+  "耗时": "所要時間",
+  "字节": "バイト",
+  "调度": "スケジューリング",
+  "排队超时（秒）": "キュー待ち上限（秒）",
+  "探活间隔（秒）": "疎通間隔（秒）",
+  "保存调度参数": "スケジューリングを保存",
+  "请求日志": "リクエストログ",
+  "记录模式": "記録モード",
+  "关闭（零开销）": "オフ（オーバーヘッドなし）",
+  "开启（记录完整请求与响应）": "オン（リクエストと応答を完全記録）",
+  "日志目录": "ログフォルダー",
+  "正文上限（字节）": "本文上限（バイト）",
+  "保留天数": "保存日数",
+  "保存日志设置": "ログ設定を保存",
+  "近期记录": "最近の記録",
+  "最近请求面板": "最近のリクエスト表",
+  "显示": "表示",
+  "关闭（不记录，降低开销）": "オフ（記録せず負荷を下げる）",
+  "保留条数（0=默认滚动）": "保持件数（0 = 既定のローリング）",
+  "保存记录设置": "記録設定を保存",
+  "ID": "ID",
+  "名称": "名前",
+  "默认并发（没单独配置的模型用它）": "既定の並列数（個別設定のないモデル用）",
+  "恢复": "戻す",
+  "已排除 {n} 个模型，它们不在可用池里：": "{n} 件のモデルを除外しました（プールにありません）:",
+  "获取到 {n} 个模型，其中 {m} 个已排除": "{n} 件のモデルを取得、{m} 件を除外",
+  "在飞 {n} · 不限并发": "実行中 {n} · 無制限",
+  "该模型在这台实例上已不可用；恢复后自动回到池里": "このモデルはこのアップストリームで利用できません。復帰すると自動でプールに戻ります",
+  "全部不限并发": "すべて無制限",
+  "限流额度 {n}": "合計上限 {n}",
+  " · {n} 条不限": " · {n} 件無制限",
+  "{n} 条不限": "{n} 件無制限",
+  "获取模型": "モデルを取得",
+  "启用": "有効",
+  "是": "はい",
+  "否": "いいえ",
+  "取消": "キャンセル",
+  "保存": "保存",
+  "确认重启": "再起動する",
+  "编辑": "編集",
+  "删除": "削除",
+  "移除": "除外",
+  "在线": "オンライン",
+  "离线": "オフライン",
+  "停用": "停止中",
+  "失联": "消失",
+  "无": "なし",
+  "探活失败": "疎通失敗",
+  "暂无请求": "リクエストはまだありません",
+  "已连接": "接続済み",
+  "连接中断": "接続が切れました",
+  "正在重启…": "再起動中…",
+  "重启后未能连上": "再起動後に接続できません",
+  "连接中…": "接続中…",
+  "未启用": "無効",
+  "滚动显示": "ローリング表示",
+  "已关闭": "オフ",
+  "全部启用": "すべて有効",
+  "暂无可用模型": "利用可能なモデルがありません",
+  "面板已关闭": "表をオフ",
+  "还没有配置上游": "アップストリームが未設定です",
+  "还没有配置上游，点右上角「新建上游」开始": "アップストリームがありません。右上の「＋アップストリームを追加」から始めてください",
+  "没有可用模型，检查上游是否加载了模型": "利用可能なモデルがありません。アップストリームでモデルが読み込まれているか確認してください",
+  "先填 Base URL": "先に Base URL を入力してください",
+  "正在获取…": "取得中…",
+  "获取失败：": "取得に失敗: ",
+  "保存失败": "保存に失敗",
+  "还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。": "有効なモデルがありません。アドレスを入力して「モデルを取得」を押し、不要なものを個別に除外してください。",
+  "可留空": "任意",
+  "已配置，留空则不修改": "設定済み。空欄なら変更しません",
+  "实时刷新 · 2s": "リアルタイム · 2 秒",
+  "累计开始 {n}": "開始 {n} 件",
+  "已完成 {n}": "完了 {n} 件",
+  "总并发 {n}": "合計並列 {n}",
+  "{n} 台停用": "{n} 台停止",
+  "开启 · {n} 条": "オン · {n} 件",
+  "已写 {n} 条 · {sz}": "{n} 件 · {sz}",
+  "保留 {n} 条": "{n} 件保持",
+  "保留最近 {n} 条 · 表格最多显示 200 条": "直近 {n} 件を保持 · 表は最大 200 件",
+  "滚动显示 · 默认 {n} 条窗口": "ローリング · 既定 {n} 件",
+  "在飞 {n} / 并发 {cap}": "実行中 {n} / 上限 {cap}",
+  "在飞 {n} / 总并发 {cap}": "実行中 {n} / 合計上限 {cap}",
+  "失联 · 并发 {n}": "消失 · 上限 {n}",
+  "该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用": "このモデルは利用できません。並列設定は保持され、復帰時にそのまま使われます",
+  "编辑上游 {id}": "アップストリーム {id} を編集",
+  "当前 {n} 条进行中": "実行中 {n} 件",
+  "当前无进行中请求": "実行中のリクエストはありません",
+  "确认重启（{n}）": "再起動する（{n}）",
+  "获取到 {n} 个模型": "{n} 件のモデルを取得",
+  "，另有 {n} 个失联": "、ほか {n} 件が消失",
+  "ID 与 Base URL 必填": "ID と Base URL は必須です",
+  "ID {id} 已存在，请换一个，或在该行点「编辑」": "ID {id} は既に存在します。別の ID にするか、その行の「編集」を押してください",
+  "删除上游 {id} ?": "アップストリーム {id} を削除しますか？",
+  "上游实例、聚合模型与最近请求": "アップストリーム、集約モデル、最近のリクエスト",
+  "调度、请求日志、近期记录与服务": "スケジューリング、リクエストログ、最近の記録、サービス",
+  "关闭": "オフ",
+  "不截断": "上限なし",
+  "0 = 不截断": "0 = 切り詰めなし",
+  "0 = 不清理": "0 = 削除しない",
+  "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "ファイル {f}<br>フォルダー {d}<br>1 件の上限 {cap} · {n} 件 · 破棄 {drop} 件 · 合計 {sz}",
+  "配置：{p}": "構成: {p}",
+  "配置：{p} · listen 改动后到「服务」里点重启生效": "構成: {p} · listen 変更後は「サービス」で再起動してください",
+  "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "ログ オン: リクエストと応答を {f} に保存、{n} 件、破棄 {d} 件",
+  "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "ログ オフ: この表はメモリ上だけにあり、再起動で消えます。リクエストと応答を残すには「リクエストログ」をオンにしてください。",
+  "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "表をオフ: 完了したリクエストは記録されず、データも保持しません。「実行中」は影響を受けず、実行中のリクエストは表示されます。",
+  "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "構成の変更を拒否し、直前の有効な構成に戻しました: {e}",
+  "{n} 个模型 · 总并发 {c}": "{n} モデル · 合計並列 {c}",
+  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen を変更しました。「設定 → サービス」で再起動すると反映されます",
+  '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': '上限が「無制限」のとき、リクエストは制限されずアップストリーム側で待ちます。<span class="mono">/v1/models</span> でも同じ情報が見られます。',
+  '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': 'オフのとき本文は保存しません（転送には影響しません）。上限はログの複製だけに作用し、0 は切り詰めなしです。',
+  '即将重启服务，进行中的请求会中断。': 'まもなく再起動します。実行中のリクエストは中断されます。',
+  '正在进行的请求会被直接中断，不影响上游模型本身。': '実行中のリクエストは即座に中断されます。上流のモデルには影響しません。',
+  "重启期间本页会短暂显示「连接中断」，恢复后自动刷新。": "再起動中はこのページに「接続が切れました」が一瞬表示され、復帰後に自動で更新されます。",
+  "并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。": "並列数は手動設定ではなくなり、既定は無制限（0）です。来たリクエストはすべて受け付け、待ちはアップストリームに任せます。編集ダイアログではモデルを 1 件ずつプールから外せます。外したモデルは集約ビューから消え、同じダイアログで戻せます。変更はすぐ構成ファイルに書き込まれ、実行中のリクエストには影響しません。",
+  "请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。": "リクエストは届いた時点でここに現れ、完了してから下の「最近のリクエスト」に移ります。長時間のストリーミングはその間この表にだけ表示されます。",
+  "并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。": "すべての枠が埋まっているとき、リクエストは最大でこの時間だけ待ち、超えると 429 を返します。疎通間隔はモデル一覧の更新頻度を決めます。",
+  "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "オフにすると完了したリクエストは記録されず、下の「最近のリクエスト」は折りたたまれます。「実行中」は影響を受けません。",
+  "服务": "サービス",
+  "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "再起動すると実行中のリクエストは中断されます。構成とログを先に書き込み、その後サービスは自動で復帰します。",
+  "界面语言": "表示言語",
+  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "書き出したファイルの先頭にバージョンとビルド情報が記録されており、読み込む前に互換性を判断できます。構成部分には上流の API キーが平文で入るため、共有前に削除してください。",
+  "语言": "言語",
+  "界面语言、调度、请求日志、近期记录与服务": "表示言語、スケジューリング、リクエストログ、最近の記録、サービス",
+};
+const KO = {
+  "多上游聚合网关": "멀티 업스트림 게이트웨이",
+  "面板": "대시보드",
+  "设置": "설정",
+  "服务与配置": "서비스 및 구성",
+  "导出配置": "구성 내보내기",
+  "重启服务": "다시 시작",
+  "版本": "버전",
+  "运行": "가동 시간",
+  "监听": "수신",
+  "累计": "누적",
+  "日志": "로그",
+  "上游在线": "업스트림 온라인",
+  "聚合模型": "집계 모델",
+  "在飞请求": "처리 중",
+  "最近请求": "최근 요청",
+  "上游实例": "업스트림",
+  "新建上游": "+ 업스트림 추가",
+  "状态": "상태",
+  "ID / 名称": "ID / 이름",
+  "地址": "주소",
+  "默认并发": "기본 동시성",
+  "并发": "동시성",
+  "不限": "무제한",
+  "占用": "부하",
+  "模型（在飞/并发）": "모델(처리 중/한도)",
+  "探活": "상태 확인",
+  "并发额度": "동시성 한도",
+  "并发数": "동시성",
+  "在飞": "처리 중",
+  "分布": "분포",
+  "进行中": "진행 중",
+  "模型": "모델",
+  "上游": "업스트림",
+  "路径": "경로",
+  "已运行": "경과",
+  "已回写": "응답 완료",
+  "时间": "시각",
+  "排队": "대기열",
+  "首字节": "TTFT",
+  "耗时": "소요 시간",
+  "字节": "바이트",
+  "调度": "스케줄링",
+  "排队超时（秒）": "대기 제한(초)",
+  "探活间隔（秒）": "확인 간격(초)",
+  "保存调度参数": "스케줄링 저장",
+  "请求日志": "요청 로그",
+  "记录模式": "기록 모드",
+  "关闭（零开销）": "끔(오버헤드 없음)",
+  "开启（记录完整请求与响应）": "켬(요청과 응답 전체 기록)",
+  "日志目录": "로그 폴더",
+  "正文上限（字节）": "본문 한도(바이트)",
+  "保留天数": "보관 일수",
+  "保存日志设置": "로그 설정 저장",
+  "近期记录": "최근 기록",
+  "最近请求面板": "최근 요청 표",
+  "显示": "표시",
+  "关闭（不记录，降低开销）": "끔(기록하지 않아 부하 감소)",
+  "保留条数（0=默认滚动）": "보관 개수(0 = 기본 롤링)",
+  "保存记录设置": "기록 설정 저장",
+  "ID": "ID",
+  "名称": "이름",
+  "默认并发（没单独配置的模型用它）": "기본 동시성(개별 설정이 없는 모델용)",
+  "恢复": "복원",
+  "已排除 {n} 个模型，它们不在可用池里：": "모델 {n}개 제외됨 — 풀에 없음:",
+  "获取到 {n} 个模型，其中 {m} 个已排除": "모델 {n}개 가져옴, {m}개 제외",
+  "在飞 {n} · 不限并发": "처리 중 {n} · 무제한",
+  "该模型在这台实例上已不可用；恢复后自动回到池里": "이 모델은 이 업스트림에서 더 이상 사용할 수 없습니다. 다시 나타나면 자동으로 풀에 돌아옵니다",
+  "全部不限并发": "모두 무제한",
+  "限流额度 {n}": "총 한도 {n}",
+  " · {n} 条不限": " · {n}개 무제한",
+  "{n} 条不限": "{n}개 무제한",
+  "获取模型": "모델 가져오기",
+  "启用": "사용",
+  "是": "예",
+  "否": "아니오",
+  "取消": "취소",
+  "保存": "저장",
+  "确认重启": "다시 시작",
+  "编辑": "편집",
+  "删除": "삭제",
+  "移除": "제외",
+  "在线": "온라인",
+  "离线": "오프라인",
+  "停用": "중지됨",
+  "失联": "사라짐",
+  "无": "없음",
+  "探活失败": "상태 확인 실패",
+  "暂无请求": "아직 요청 없음",
+  "已连接": "연결됨",
+  "连接中断": "연결 끊김",
+  "正在重启…": "다시 시작 중…",
+  "重启后未能连上": "다시 시작 후 연결 실패",
+  "连接中…": "연결 중…",
+  "未启用": "사용 안 함",
+  "滚动显示": "롤링 표시",
+  "已关闭": "끔",
+  "全部启用": "모두 사용",
+  "暂无可用模型": "사용 가능한 모델 없음",
+  "面板已关闭": "표 끔",
+  "还没有配置上游": "업스트림이 설정되지 않았습니다",
+  "还没有配置上游，点右上角「新建上游」开始": "업스트림이 없습니다. 오른쪽 위 「+ 업스트림 추가」로 시작하세요",
+  "没有可用模型，检查上游是否加载了模型": "사용 가능한 모델이 없습니다. 업스트림에 모델이 로드되었는지 확인하세요",
+  "先填 Base URL": "먼저 Base URL을 입력하세요",
+  "正在获取…": "가져오는 중…",
+  "获取失败：": "가져오기 실패: ",
+  "保存失败": "저장 실패",
+  "还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。": "사용할 모델이 없습니다. 주소를 입력하고 「모델 가져오기」를 누른 뒤 필요 없는 모델을 하나씩 제외하세요.",
+  "可留空": "선택 사항",
+  "已配置，留空则不修改": "이미 설정됨. 비워 두면 변경하지 않습니다",
+  "实时刷新 · 2s": "실시간 · 2초",
+  "累计开始 {n}": "시작 {n}건",
+  "已完成 {n}": "완료 {n}건",
+  "总并发 {n}": "총 동시성 {n}",
+  "{n} 台停用": "{n}대 중지",
+  "开启 · {n} 条": "켬 · {n}건",
+  "已写 {n} 条 · {sz}": "{n}건 · {sz}",
+  "保留 {n} 条": "{n}건 보관",
+  "保留最近 {n} 条 · 表格最多显示 200 条": "최근 {n}건 보관 · 표는 최대 200건",
+  "滚动显示 · 默认 {n} 条窗口": "롤링 · 기본 {n}건",
+  "在飞 {n} / 并发 {cap}": "처리 중 {n} / 한도 {cap}",
+  "在飞 {n} / 总并发 {cap}": "처리 중 {n} / 총 한도 {cap}",
+  "失联 · 并发 {n}": "사라짐 · 한도 {n}",
+  "该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用": "이 업스트림에서 사용할 수 없는 모델입니다. 동시성 설정은 유지되며 복귀 시 그대로 적용됩니다",
+  "编辑上游 {id}": "업스트림 {id} 편집",
+  "当前 {n} 条进行中": "진행 중 {n}건",
+  "当前无进行中请求": "진행 중인 요청 없음",
+  "确认重启（{n}）": "다시 시작({n})",
+  "获取到 {n} 个模型": "모델 {n}개 가져옴",
+  "，另有 {n} 个失联": ", {n}개 더 사라짐",
+  "ID 与 Base URL 必填": "ID와 Base URL은 필수입니다",
+  "ID {id} 已存在，请换一个，或在该行点「编辑」": "ID {id}이(가) 이미 있습니다. 다른 ID를 쓰거나 해당 행에서 「편집」을 누르세요",
+  "删除上游 {id} ?": "업스트림 {id}을(를) 삭제할까요?",
+  "上游实例、聚合模型与最近请求": "업스트림, 집계 모델, 최근 요청",
+  "调度、请求日志、近期记录与服务": "스케줄링, 요청 로그, 최근 기록, 서비스",
+  "关闭": "끔",
+  "不截断": "제한 없음",
+  "0 = 不截断": "0 = 자르지 않음",
+  "0 = 不清理": "0 = 삭제하지 않음",
+  "当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}": "파일 {f}<br>폴더 {d}<br>건당 한도 {cap} · {n}건 · 버림 {drop}건 · 합계 {sz}",
+  "配置：{p}": "구성: {p}",
+  "配置：{p} · listen 改动后到「服务」里点重启生效": "구성: {p} · listen 변경 후 「서비스」에서 다시 시작해야 적용됩니다",
+  "日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条": "로그 켬: 요청과 응답 전체를 {f}에 기록, {n}건, 버림 {d}건",
+  "日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。": "로그 끔: 이 표는 메모리에만 있고 다시 시작하면 비워집니다. 요청과 응답을 보관하려면 「요청 로그」를 켜세요.",
+  "面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。": "표 끔: 완료된 요청을 기록하지 않고 데이터도 보관하지 않습니다. 「진행 중」은 영향받지 않고 실행 중인 요청을 계속 보여 줍니다.",
+  "配置文件改动被拒绝，已回滚到上一份合法配置：{e}": "구성 변경이 거부되어 마지막 정상 구성으로 되돌렸습니다: {e}",
+  "{n} 个模型 · 总并发 {c}": "모델 {n}개 · 총 동시성 {c}",
+  "listen 已修改，需要到「设置 → 服务」里点重启才生效": "listen이 변경되었습니다. 「설정 → 서비스」에서 다시 시작해야 적용됩니다",
+  '并发额度为「不限」时，请求不做准入限制，由上游自己排队。调用 <span class="mono">/v1/models</span> 可看到同样信息。': '한도가 「무제한」이면 요청을 제한하지 않고 업스트림에서 대기합니다. <span class="mono">/v1/models</span>에서도 같은 정보를 볼 수 있습니다.',
+  '关闭时不采集正文，转发内容不受影响；上限只作用于日志副本，0 表示不截断。': '끄면 본문을 저장하지 않으며 전달에는 영향이 없습니다. 한도는 로그 사본에만 적용되고 0은 자르지 않음을 뜻합니다.',
+  '即将重启服务，进行中的请求会中断。': '곧 다시 시작합니다. 진행 중인 요청은 중단됩니다.',
+  '正在进行的请求会被直接中断，不影响上游模型本身。': '진행 중인 요청은 즉시 중단되며 업스트림 모델에는 영향을 주지 않습니다.',
+  "重启期间本页会短暂显示「连接中断」，恢复后自动刷新。": "다시 시작하는 동안 이 페이지에 「연결 끊김」이 잠시 표시되고 복구되면 자동으로 새로 고칩니다.",
+  "并发不再手工设置，默认不限（0）：请求有多少就放多少，排队交给上游自己处理。在编辑弹层里可以逐个把模型移出可用池，移除后的模型不会再出现在聚合视图里，也能在弹层里恢复。改动立即写回配置文件并生效，不影响正在进行的请求。": "동시성은 더 이상 직접 설정하지 않으며 기본값은 무제한(0)입니다. 들어오는 요청을 모두 받아들이고 대기는 업스트림에 맡깁니다. 편집 창에서 모델을 하나씩 풀에서 뺄 수 있고, 제외된 모델은 집계 보기에서 사라지며 같은 창에서 복원할 수 있습니다. 변경은 즉시 구성 파일에 기록되고 진행 중인 요청에는 영향을 주지 않습니다.",
+  "请求一进来就出现在这里，结束后才转入下方「最近请求」。长耗时的流式推理在这期间只显示在本表。": "요청은 도착하는 즉시 여기에 나타나고 완료된 뒤 아래 「최근 요청」으로 옮겨집니다. 오래 걸리는 스트리밍은 그동안 이 표에만 표시됩니다.",
+  "并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。": "모든 슬롯이 차면 요청은 최대 이 시간만큼 대기하고 초과하면 429를 반환합니다. 상태 확인 간격은 모델 목록 갱신 주기를 정합니다.",
+  "关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。": "끄면 완료된 요청을 기록하지 않고 아래 「최근 요청」 블록이 접힙니다. 「진행 중」은 영향받지 않습니다.",
+  "服务": "서비스",
+  "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "다시 시작하면 진행 중인 요청이 중단됩니다. 구성과 로그를 먼저 기록한 뒤 서비스가 자동으로 복구됩니다.",
+  "导出的文件头记录了版本与构建信息，导入前可据此判断是否兼容。配置段含上游 API Key 明文，分享前请先删除。": "내보낸 파일 머리말에 버전과 빌드 정보가 기록되어 가져오기 전에 호환성을 판단할 수 있습니다. 구성 부분에는 업스트림 API 키가 평문으로 들어 있으니 공유 전에 삭제하세요.",
+  "界面语言": "인터페이스 언어",
+  "语言": "언어",
+  "界面语言、调度、请求日志、近期记录与服务": "언어, 스케줄링, 요청 로그, 최근 기록, 서비스",
+};
+// 支持的语言。中文零成本（key 就是中文原文），其余查表，
+// 表里缺的串先回退英文，英文也没有才显示原文。
+const LANG_NAMES = {
+  zh: "简体中文", en: "English", ru: "Русский",
+  fr: "Français", de: "Deutsch", ja: "日本語", ko: "한국어"
+};
+const LANGS = Object.keys(LANG_NAMES);
+// 日期时间按语言本地化；没收录的回退 en-GB（24 小时制，不会出现上午/下午）。
+const LOCALE = { zh: "zh-CN", en: "en-GB", ru: "ru-RU", fr: "fr-FR", de: "de-DE", ja: "ja-JP", ko: "ko-KR" };
+
+// 系统时区 → 语言。只收语言边界清楚的几个国家；其他时区一律英文。
+const TZ_LANG = [
+  [/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Kashgar|Taipei|Hong_Kong|Macao|Macau)$/, "zh"],
+  [/^(Europe\/(Moscow|Kaliningrad|Samara|Saratov|Volgograd|Astrakhan|Ulyanovsk|Kirov)|Asia\/(Yekaterinburg|Omsk|Novosibirsk|Barnaul|Tomsk|Krasnoyarsk|Irkutsk|Chita|Yakutsk|Khandyga|Vladivostok|Ust-Nera|Magadan|Sakhalin|Srednekolymsk|Kamchatka|Anadyr))$/, "ru"],
+  [/^(Europe\/(Paris|Monaco)|Indian\/(Reunion|Mayotte)|America\/(Cayenne|Guadeloupe|Martinique|St_Barthelemy|Marigot))$/, "fr"],
+  [/^Europe\/(Berlin|Vienna|Zurich|Luxembourg|Busingen)$/, "de"],
+  [/^Asia\/Tokyo$/, "ja"],
+  [/^Asia\/(Seoul|Pyongyang)$/, "ko"],
+];
+
+const DICTS = { en: EN, ru: RU, fr: FR, de: DE, ja: JA, ko: KO };
+
+// 有保存的选择先用；否则按系统时区挑；时区能取到但不在支持范围时用英文；
+// 连时区都取不到，才退到浏览器语言，仍认不出就用中文（默认）。
+function detectLang() {
+  let tz = "";
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { }
+  if (tz) {
+    for (const [re, lang] of TZ_LANG) if (re.test(tz)) return lang;
+    return "en";
+  }
+  const nav = String(navigator.language || "").toLowerCase();
+  if (nav.startsWith("zh")) return "zh";
+  const two = nav.slice(0, 2);
+  return LANGS.includes(two) ? two : "zh";
+}
+
+let LANG = (() => {
+  const q = new URLSearchParams(location.search).get("lang");
+  if (LANGS.includes(q)) return q;
+  const v = localStorage.getItem("us.lang");
+  if (LANGS.includes(v)) return v;
+  return detectLang();
+})();
+function t(s, vars) {
+  if (s === undefined || s === null) return "";
+  let out = s;
+  if (LANG !== "zh") {
+    const d = DICTS[LANG];
+    if (d && d[s] !== undefined) out = d[s];
+    else if (DICTS.en[s] !== undefined) out = DICTS.en[s];
+  }
+  if (vars) for (const k in vars) out = out.split("{" + k + "}").join(vars[k]);
+  return out;
+}
+function applyI18n(root) {
+  const scope = root || document;
+  scope.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  scope.querySelectorAll("[data-i18n-html]").forEach(el => { el.innerHTML = t(el.dataset.i18nHtml); });
+  scope.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  scope.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  const sel = document.querySelector("#c_lang");
+  if (sel) sel.value = LANG;
+  document.documentElement.lang = LANG;
+}
+
+// 语言只在设置页里改；整页重载最省事，避免留下半新半旧的界面。
+function setLang(l) {
+  if (!LANGS.includes(l)) return;
+  localStorage.setItem("us.lang", l);
+  // 地址栏如果带着 ?lang=，重载后它会压过刚选的值，先清掉。
+  if (new URLSearchParams(location.search).has("lang")) {
+    history.replaceState(null, "", location.pathname + location.hash);
+  }
+  location.reload();
+}
+
 let cfgLoaded = false;
 let logDirty = false;
 let recentDirty = false;
 let lastStatus = null;
 let rTimer = null;
 
+// ---------- 左侧导航 ----------
+const PAGES = {
+  dash:     { title: '面板', sub: '上游实例、聚合模型与最近请求' },
+  settings: { title: '设置', sub: '界面语言、调度、请求日志、近期记录与服务' }
+};
+
+function go(page) {
+  if (!PAGES[page]) page = 'dash';
+  Object.keys(PAGES).forEach(p => {
+    const el = $('page-' + p);
+    if (el) el.classList.toggle('hidden', p !== page);
+  });
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
+  $('pageTitle').textContent = t(PAGES[page].title);
+  $('pageSub').textContent = t(PAGES[page].sub);
+  if (location.hash.slice(1) !== page) {
+    history.replaceState(null, '', page === 'dash' ? '#' : '#' + page);
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
 function setConn(kind, text) {
   const el = $('conn');
+  if (!el) return;
   el.className = 'pill' + (kind ? ' ' + kind : '');
-  el.textContent = text;
+  el.title = t(text);
+  const txt = $('connText');
+  if (txt) txt.textContent = t(text);
 }
 
 // 开关为关闭时，把子参数整块收起，避免误以为可以调
@@ -485,22 +1665,29 @@ function render(st) {
   $('uptime').textContent = fmtDur(st.uptime_sec);
   $('listen').textContent = st.listen;
   $('total').textContent = st.requests_total;
+  if ($('verSide')) $('verSide').textContent = 'v' + st.version;
+  if ($('listenSide')) $('listenSide').textContent = st.listen;
 
   const lg = st.log || {};
   const logOn = !!lg.enabled;
-  $('logstate').textContent = logOn ? `开启 · ${lg.written || 0} 条` : '关闭';
+  $('logstate').textContent = logOn ? t("开启 · {n} 条", {n: lg.written || 0}) : t("关闭");
   $('logstate').className = logOn ? 'on' : 'off';
   $('logstate2').textContent = logOn
-    ? `已写 ${lg.written || 0} 条 · ${fmtBytes(lg.bytes || 0)}`
-    : '未启用';
+    ? t("已写 {n} 条 · {sz}", {n: lg.written || 0, sz: fmtBytes(lg.bytes || 0)})
+    : t("未启用");
   if (!logDirty) $('c_log').value = logOn ? '1' : '0';
   if (!recentDirty) $('c_recent').value = st.recent_enabled ? '1' : '0';
   syncVis();
   $('recstate2').textContent = st.recent_enabled
-    ? (st.recent_limit ? `保留 ${st.recent_limit} 条` : '滚动显示')
-    : '已关闭';
+    ? (st.recent_limit ? t("保留 {n} 条", {n: st.recent_limit}) : t("滚动显示"))
+    : t("已关闭");
   $('logstat').innerHTML = logOn
-    ? `当前文件 <span class="mono">${esc(lg.file || '-')}</span><br>目录 <span class="mono">${esc(lg.dir || '-')}</span><br>单条上限 ${lg.max_body_bytes ? fmtBytes(lg.max_body_bytes) : '不截断'} · 已写 ${lg.written || 0} 条 · 丢弃 ${lg.dropped || 0} 条 · 累计 ${fmtBytes(lg.bytes || 0)}`
+    ? t("当前文件 {f}<br>目录 {d}<br>单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}", {
+        f: '<span class="mono">' + esc(lg.file || '-') + '</span>',
+        d: '<span class="mono">' + esc(lg.dir || '-') + '</span>',
+        cap: lg.max_body_bytes ? fmtBytes(lg.max_body_bytes) : t("不截断"),
+        n: lg.written || 0, drop: lg.dropped || 0, sz: fmtBytes(lg.bytes || 0)
+      })
     : '';
 
   const ups = st.upstreams || [];
@@ -512,85 +1699,98 @@ function render(st) {
   const online = ups.filter(u => u.enabled && u.healthy).length;
   const disabled = ups.filter(u => !u.enabled).length;
   $('kUps').textContent = `${online} / ${ups.length}`;
-  $('kUpsSub').textContent = !ups.length ? '还没有配置上游'
-    : disabled ? `${disabled} 台停用` : '全部启用';
+  $('kUpsSub').textContent = !ups.length ? t('还没有配置上游')
+    : disabled ? t('{n} 台停用', {n: disabled}) : t('全部启用');
+  // 0 表示不限并发，不计入总并发，改为统计有多少条「不限」的路线
   const totalConc = models.reduce((a, m) => a + m.concurrency, 0);
+  const freeRoutes = models.reduce((a, m) => a + m.routes.filter(r => !(r.concurrency > 0)).length, 0);
   $('kModels').textContent = models.length;
-  $('kModelsSub').textContent = models.length ? `总并发 ${totalConc}` : '暂无可用模型';
+  $('kModelsSub').textContent = !models.length ? t('暂无可用模型')
+    : (totalConc ? t('限流额度 {n}', {n: totalConc}) + (freeRoutes ? t(' · {n} 条不限', {n: freeRoutes}) : '')
+                 : t('全部不限并发'));
   $('kFlight').textContent = flightList.length;
-  $('kFlightSub').textContent = `累计开始 ${st.requests_total}`;
+  $('kFlightSub').textContent = t('累计开始 {n}', {n: st.requests_total});
   $('kRecent').textContent = st.recent_enabled ? recentList.length : '—';
-  $('kRecentSub').textContent = st.recent_enabled ? `已完成 ${st.requests_done}` : '面板已关闭';
+  $('kRecentSub').textContent = st.recent_enabled ? t('已完成 {n}', {n: st.requests_done}) : t('面板已关闭');
 
   // ---- 上游实例 ----
   $('upsCount').textContent = ups.length;
   lastUp = new Map(ups.map(u => [u.id, u]));
   $('ups').innerHTML = ups.map(u => {
-    const state = !u.enabled ? ['idle', '停用'] : (u.healthy ? ['ok', '在线'] : ['bad', '离线']);
-    const concOf = m => (u.model_concurrency && u.model_concurrency[m]) || u.concurrency || 1;
+    const state = !u.enabled ? ['idle', t('停用')] : (u.healthy ? ['ok', t('在线')] : ['bad', t('离线')]);
+    const concOf = m => (u.model_concurrency && u.model_concurrency[m]) || u.concurrency || 0;
     const inflightOf = m => (u.inflight || {})[m] || 0;
-    const totalCap = (u.models || []).reduce((a, m) => a + concOf(m), 0);
+    const caps = (u.models || []).map(m => concOf(m));
+    // 有任一模型不限并发时，总占用率没有意义，进度条只反映在飞数量
+    const anyFree = caps.some(c => !(c > 0));
+    const totalCap = caps.reduce((a, c) => a + (c > 0 ? c : 0), 0);
     const inflight = Object.values(u.inflight || {}).reduce((a, b) => a + b, 0);
-    const pct = Math.min(100, totalCap ? inflight / totalCap * 100 : 0);
+    const pct = anyFree || !totalCap ? 0 : Math.min(100, inflight / totalCap * 100);
 
     const chips = (u.models || []).map(m => {
-      const cap = concOf(m), n = inflightOf(m);
-      return `<span class="chip-model" title="在飞 ${n} / 并发 ${cap}">
+      const cap = concOf(m), n = inflightOf(m), limited = cap > 0;
+      const hot = limited && n >= cap;
+      const bar = limited
+        ? `<span class="bar mini"><i class="${hot ? 'full' : ''}" style="width:${Math.min(100, n / cap * 100)}%"></i></span>`
+        : '';
+      return `<span class="chip-model" title="${limited ? t('在飞 {n} / 并发 {cap}', {n: n, cap: cap}) : t('在飞 {n} · 不限并发', {n: n})}">
         <span class="nm">${esc(m)}</span>
-        <span class="rt${n >= cap ? ' hot' : ''}">${n}/${cap}</span>
-        <span class="bar mini"><i class="${n >= cap ? 'full' : ''}" style="width:${Math.min(100, cap ? n / cap * 100 : 0)}%"></i></span>
+        <span class="rt${hot ? ' hot' : ''}">${limited ? `${n}/${cap}` : `${n} · ${t('不限')}`}</span>
+        ${bar}
       </span>`;
     }).join('');
-    // 配置过、但这台实例当前不再提供的模型：保留并发设置，标为失联，不参与聚合
+    // 配置过、但这台实例当前不再提供的模型：保留配置，标为失联，不参与聚合
     const lost = (u.lost_models || []).map(m =>
-      `<span class="chip-model lost" title="该模型在这台实例上已不可用，并发设置保留；恢复后自动沿用">
-        <span class="nm">${esc(m)}</span><span class="rt">失联 · 并发 ${concOf(m)}</span></span>`
+      `<span class="chip-model lost" title="${t('该模型在这台实例上已不可用；恢复后自动回到池里')}">
+        <span class="nm">${esc(m)}</span><span class="rt">${t('失联')}</span></span>`
     ).join('');
-    const modelCell = (chips + lost) || '<span class="empty" style="padding:0">无</span>';
+    const modelCell = (chips + lost) || `<span class="empty" style="padding:0">${t('无')}</span>`;
     const latency = u.enabled
-      ? `${u.latency_ms || 0}ms${u.last_error ? `<br><span class="err" title="${esc(u.last_error)}">探活失败</span>` : ''}`
+      ? `${u.latency_ms || 0}ms${u.last_error ? `<br><span class="err" title="${esc(u.last_error)}">${t('探活失败')}</span>` : ''}`
       : '<span class="sub">—</span>';
 
     return `<tr>
       <td><span class="state ${state[0]}"><span class="dot ${state[0]}"></span>${state[1]}</span></td>
       <td><b>${esc(u.id)}</b><br><span class="tag">${esc(u.name)}</span></td>
       <td class="mono">${esc(u.base_url)}</td>
-      <td class="num">${u.concurrency}</td>
-      <td><div class="bar" title="在飞 ${inflight} / 总并发 ${totalCap}"><i class="${inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
+      <td class="num" style="white-space:nowrap">${u.concurrency > 0 ? u.concurrency : `<span class="sub">${t('不限')}</span>`}</td>
+      <td><div class="bar" title="${anyFree ? t('在飞 {n} · 不限并发', {n: inflight}) : t('在飞 {n} / 总并发 {cap}', {n: inflight, cap: totalCap})}"><i class="${!anyFree && totalCap && inflight >= totalCap ? 'full' : ''}" style="width:${pct}%"></i></div></td>
       <td>${modelCell}</td>
       <td class="num">${latency}</td>
       <td><div class="btnrow">
-        <button class="mini" onclick="openUp('${esc(u.id)}')">编辑</button>
-        <button class="mini" onclick="probe('${esc(u.id)}')">探活</button>
-        <button class="mini danger" onclick="delUp('${esc(u.id)}')">删除</button>
+        <button class="mini" onclick="openUp('${esc(u.id)}')">${t('编辑')}</button>
+        <button class="mini" onclick="probe('${esc(u.id)}')">${t('探活')}</button>
+        <button class="mini danger" onclick="delUp('${esc(u.id)}')">${t('删除')}</button>
       </div></td></tr>`;
-  }).join('') || `<tr><td colspan="8" class="empty">还没有配置上游，点右上角「新建上游」开始</td></tr>`;
+  }).join('') || `<tr><td colspan="8" class="empty">${t('还没有配置上游，点右上角「新建上游」开始')}</td></tr>`;
 
   // ---- 聚合模型 ----
   $('models').innerHTML = models.map(m => {
     const dist = m.routes.map(r => {
-      const pct = r.concurrency ? Math.min(100, r.inflight / r.concurrency * 100) : 0;
-      return `<span class="chip-model" title="${r.inflight}/${r.concurrency}">
+      const limited = r.concurrency > 0;
+      const pct = limited ? Math.min(100, r.inflight / r.concurrency * 100) : 0;
+      const hot = limited && r.inflight >= r.concurrency;
+      return `<span class="chip-model" title="${limited ? `${r.inflight}/${r.concurrency}` : t('在飞 {n} · 不限并发', {n: r.inflight})}">
         <span class="nm">${esc(r.upstream_id)}</span>
-        <span class="rt${r.inflight >= r.concurrency ? ' hot' : ''}">${r.inflight}/${r.concurrency}</span>
-        <span class="bar mini"><i class="${r.inflight >= r.concurrency ? 'full' : ''}" style="width:${pct}%"></i></span>
+        <span class="rt${hot ? ' hot' : ''}">${limited ? `${r.inflight}/${r.concurrency}` : `${r.inflight} · ${t('不限')}`}</span>
+        ${limited ? `<span class="bar mini"><i class="${hot ? 'full' : ''}" style="width:${pct}%"></i></span>` : ''}
       </span>`;
     }).join('');
     return `<tr>
       <td><b>${esc(m.id)}</b></td>
-      <td class="num">${m.concurrency}</td>
+      <td class="num" style="white-space:nowrap">${m.concurrency > 0 ? m.concurrency : `<span class="sub">${t('不限')}</span>`}</td>
       <td class="num">${m.inflight}</td>
       <td>${dist}</td></tr>`;
-  }).join('') || `<tr><td colspan="4" class="empty">没有可用模型，检查上游是否加载了模型</td></tr>`;
+  }).join('') || `<tr><td colspan="4" class="empty">${t('没有可用模型，检查上游是否加载了模型')}</td></tr>`;
 
   $('q').textContent = models.length
-    ? `${models.length} 个模型 · 总并发 ${totalConc}` : '';
+    ? t('{n} 个模型', {n: models.length}) + (totalConc ? t(' · 限流额度 {c}', {c: totalConc}) : t(' · 全部不限并发')) : '';
 
   // ---- 进行中：不受「最近请求」开关影响 ----
   if (flightList.length) {
     $('flightSec').classList.remove('hidden');
     $('flightcount').textContent = flightList.length;
-    $('flightinfo').textContent = '实时刷新 · 2s';
+    $('flightinfo').textContent = t('实时刷新 · 2s');
     $('flight').innerHTML = flightList.map(r => `<tr>
       <td><b>${esc(r.model)}</b></td>
       <td>${esc(r.upstream_id || '-')}</td>
@@ -609,8 +1809,8 @@ function render(st) {
   } else {
     const limit = st.recent_limit || 0;
     $('recentinfo').textContent = limit
-      ? `保留最近 ${limit} 条 · 表格最多显示 200 条`
-      : `滚动显示 · 默认 ${Math.max(recentList.length, 200)} 条窗口`;
+      ? t('保留最近 {n} 条 · 表格最多显示 200 条', {n: limit})
+      : t('滚动显示 · 默认 {n} 条窗口', {n: Math.max(recentList.length, 200)});
     $('recent').innerHTML = recentList.slice(0, 200).map(r => `<tr>
         <td class="mono">${fmtTime(r.at)}</td>
         <td>${esc(r.model)}</td>
@@ -621,24 +1821,25 @@ function render(st) {
         <td class="num">${r.ttft_ms >= 0 ? r.ttft_ms + 'ms' : '-'}</td>
         <td class="num">${r.duration_ms}ms</td>
         <td class="num">${fmtBytes(r.bytes || 0)}</td></tr>`).join('')
-      || `<tr><td colspan="9" class="empty">暂无请求</td></tr>`;
+      || `<tr><td colspan="9" class="empty">${t('暂无请求')}</td></tr>`;
   }
 
   $('cfghint').textContent = st.config_path
-    ? `配置：${st.config_path} · listen 改动后点右上「重启服务」生效` : '';
+    ? t('配置：{p} · listen 改动后到「服务」里点重启生效', {p: st.config_path}) : '';
 
   if (logOn) {
-    $('recenthint').textContent = `日志开启：完整请求与响应写入 ${lg.file || lg.dir}，已写 ${lg.written || 0} 条，丢弃 ${lg.dropped || 0} 条`;
+    $('recenthint').textContent = t('日志开启：完整请求与响应写入 {f}，已写 {n} 条，丢弃 {d} 条',
+      {f: lg.file || lg.dir, n: lg.written || 0, d: lg.dropped || 0});
   } else {
     $('recenthint').textContent = st.recent_enabled
-      ? '日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。'
-      : '面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。';
+      ? t('日志关闭：本表只在内存里，重启即清空。需要留存完整请求与响应请到「请求日志」里开启。')
+      : t('面板已关闭：不记录已完成请求，进程内不保留表格数据。「进行中」不受影响，仍在跑的请求照常显示。');
   }
 
   const bad = $('cfgbad');
   if (st.config_error) {
     bad.classList.remove('hidden');
-    bad.textContent = `配置文件改动被拒绝，已回滚到上一份合法配置：${st.config_error}`;
+    bad.textContent = t('配置文件改动被拒绝，已回滚到上一份合法配置：{e}', {e: st.config_error});
   } else {
     bad.classList.add('hidden');
   }
@@ -662,7 +1863,7 @@ async function loadCfg() {
     $('c_logdays').value = c.log?.keep_days ?? 7;
     $('c_recent').value = c.recent?.enabled ? '1' : '0';
     $('c_recentlimit').value = c.recent?.limit ?? 0;
-    $('cfghint').textContent = '配置：' + (d.path || '');
+    $('cfghint').textContent = t('配置：{p}', {p: d.path || ''});
     syncVis();
   } catch (e) { /* 状态轮询会把连接状态显示出来 */ }
 }
@@ -680,9 +1881,9 @@ async function poll() {
 
 async function postCfg(body) {
   const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-  if (!r.ok) { const t = await r.json(); alert(t.error?.message || '保存失败'); return false; }
+  if (!r.ok) { const j = await r.json(); alert(j.error?.message || t('保存失败')); return false; }
   const d = await r.json();
-  if (d.restart_required) alert('listen 已修改，需要点右上角「重启服务」才生效');
+  if (d.restart_required) alert(t('listen 已修改，需要到「设置 → 服务」里点重启才生效'));
   poll();
   return true;
 }
@@ -715,28 +1916,32 @@ async function saveRecent() {
 // ---------- 新建 / 编辑上游 ----------
 
 let lastUp = new Map();   // id -> 上游快照
-let upRows = [];          // 弹层里的模型行 {model, concurrency, lost}
+let upRows = [];          // 弹层里启用中的模型行 {model, lost}
+let upOff = [];           // 本次已排除的模型，保存时写进 disabled_models
+let upSeen = [];          // 最近一次获取到的全部在线模型，用于恢复已排除项
 let upEditing = null;     // 正在编辑的上游 id，新建时为 null
 
 function openUp(id) {
   upEditing = id || null;
   const u = id ? lastUp.get(id) : null;
-  $('mtitle').textContent = u ? ('编辑上游 ' + u.id) : '新建上游';
-  $('mstate').textContent = u ? (u.enabled ? (u.healthy ? '在线' : '离线') : '已停用') : '';
+  $('mtitle').textContent = u ? t('编辑上游 {id}', {id: u.id}) : t('新建上游');
+  $('mstate').textContent = u ? (u.enabled ? (u.healthy ? t('在线') : t('离线')) : t('停用')) : '';
   $('m_id').value = u ? u.id : '';
   $('m_id').disabled = !!u;
   $('m_name').value = u ? u.name : '';
   $('m_url').value = u ? u.base_url : '';
   $('m_key').value = '';
-  $('m_key').placeholder = (u && u.api_key) ? '已配置，留空则不修改' : '可留空';
-  $('m_concurrency').value = u ? u.concurrency : 1;
+  $('m_key').placeholder = (u && u.api_key) ? t('已配置，留空则不修改') : t('可留空');
   $('m_enabled').value = u ? (u.enabled ? '1' : '0') : '1';
   $('mhint').textContent = '';
   upRows = [];
+  upOff = [];
+  upSeen = [];
   if (u) {
-    const caps = u.model_concurrency || {};
-    upRows = (u.models || []).map(m => ({model: m, concurrency: caps[m] || u.concurrency, lost: false}))
-      .concat((u.lost_models || []).map(m => ({model: m, concurrency: caps[m] || u.concurrency, lost: true})));
+    upRows = (u.models || []).map(m => ({model: m, lost: false}))
+      .concat((u.lost_models || []).map(m => ({model: m, lost: true})));
+    upOff = (u.disabled_models || []).slice();
+    upSeen = (u.models || []).slice();
   }
   renderRows();
   $('modal').classList.remove('hidden');
@@ -747,86 +1952,101 @@ function openUp(id) {
 function closeUp() {
   $('modal').classList.add('hidden');
   upRows = [];
+  upOff = [];
+  upSeen = [];
   upEditing = null;
 }
 
 async function fetchModels() {
   const url = $('m_url').value.trim();
-  if (!url) { $('mhint').textContent = '先填 Base URL'; return; }
+  if (!url) { $('mhint').textContent = t('先填 Base URL'); return; }
   const prev = upEditing ? lastUp.get(upEditing) : null;
   const key = $('m_key').value.trim() || (prev ? (prev.api_key || '') : '');
-  $('mhint').textContent = '正在获取…';
+  $('mhint').textContent = t('正在获取…');
   try {
     const r = await fetch('/api/probe-models', {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({base_url: url, api_key: key})});
     const d = await r.json();
-    if (!r.ok) { $('mhint').textContent = '获取失败：' + (d.error?.message || r.status); return; }
+    if (!r.ok) { $('mhint').textContent = t('获取失败：') + (d.error?.message || r.status); return; }
     const models = d.models || [];
-    const known = new Map(upRows.map(x => [x.model, x.concurrency]));
-    const def = parseInt($('m_concurrency').value || '1', 10) || 1;
     const keptLost = upRows.filter(x => x.lost);
-    upRows = models.map(m => ({model: m, concurrency: known.get(m) ?? def, lost: false}));
+    upSeen = models.slice();
+    // 已排除的模型不会自动回到列表，要恢复得点下面的「恢复」
+    upRows = models.filter(m => !upOff.includes(m)).map(m => ({model: m, lost: false}));
     // 之前配置过、这次没返回的模型保留下来，标成失联
-    keptLost.forEach(x => { if (!upRows.some(y => y.model === x.model)) upRows.push(x); });
-    $('mhint').textContent = `获取到 ${models.length} 个模型` + (keptLost.length ? `，另有 ${keptLost.length} 个失联` : '');
+    keptLost.forEach(x => {
+      if (!upRows.some(y => y.model === x.model) && !upOff.includes(x.model)) upRows.push(x);
+    });
+    const off = models.filter(m => upOff.includes(m)).length;
+    $('mhint').textContent = t('获取到 {n} 个模型', {n: models.length})
+      + (off ? t('，其中 {m} 个已排除', {m: off}) : '')
+      + (keptLost.length ? t('，另有 {n} 个失联', {n: keptLost.length}) : '');
     renderRows();
   } catch (e) {
-    $('mhint').textContent = '获取失败：' + e;
+    $('mhint').textContent = t('获取失败：') + e;
   }
 }
 
 function renderRows() {
+  const off = upOff.length ? `<div class="moff"><div class="hint">${t('已排除 {n} 个模型，它们不在可用池里：', {n: upOff.length})}</div>
+    <div>${upOff.map(m => `<span class="chip-model"><span class="nm">${esc(m)}</span>
+      <button class="mini" data-m="${esc(m)}" onclick="restoreModel(this.dataset.m)">${t('恢复')}</button></span>`).join('')}</div></div>` : '';
   if (!upRows.length) {
-    $('mlist').innerHTML = '<div class="empty">还没有模型。先填地址，点「获取模型」，再逐个填并发数。</div>';
+    $('mlist').innerHTML = `<div class="empty">${t('还没有启用的模型。先填地址，点「获取模型」；不要的可以逐个移除。')}</div>` + off;
     return;
   }
   $('mlist').innerHTML = `<table>
-    <thead><tr><th>模型</th><th>并发数</th><th>状态</th><th></th></tr></thead>
+    <thead><tr><th>${t('模型')}</th><th>${t('状态')}</th><th></th></tr></thead>
     <tbody>${upRows.map((r, i) => `<tr>
       <td class="mono">${esc(r.model)}</td>
-      <td><input type="number" min="1" max="64" value="${r.concurrency}"
-           oninput="upRows[${i}].concurrency = Math.max(1, Math.min(64, parseInt(this.value || '1', 10) || 1))" /></td>
       <td>${r.lost
-        ? '<span class="state bad"><span class="dot bad"></span>失联</span>'
-        : '<span class="state ok"><span class="dot ok"></span>在线</span>'}</td>
-      <td><div class="btnrow"><button class="mini danger" onclick="dropRow(${i})">移除</button></div></td>
-    </tr>`).join('')}</tbody></table>`;
+        ? `<span class="state bad"><span class="dot bad"></span>${t('失联')}</span>`
+        : `<span class="state ok"><span class="dot ok"></span>${t('在线')}</span>`}</td>
+      <td><div class="btnrow"><button class="mini danger" onclick="dropRow(${i})">${t('移除')}</button></div></td>
+    </tr>`).join('')}</tbody></table>` + off;
 }
 
-function dropRow(i) { upRows.splice(i, 1); renderRows(); }
+function dropRow(i) {
+  const r = upRows[i];
+  if (!r) return;
+  upRows.splice(i, 1);
+  // 在线模型被移除后记进排除列表，保存才会真正从池里消失；失联项本身也不在池里
+  if (!r.lost && !upOff.includes(r.model)) upOff.push(r.model);
+  renderRows();
+}
+
+function restoreModel(m) {
+  upOff = upOff.filter(x => x !== m);
+  if (upSeen.includes(m) && !upRows.some(y => y.model === m)) upRows.push({model: m, lost: false});
+  renderRows();
+}
 
 async function saveUp() {
   const id = $('m_id').value.trim();
   const url = $('m_url').value.trim();
-  if (!id || !url) return alert('ID 与 Base URL 必填');
-  if (!upEditing && lastUp.has(id)) return alert('ID ' + id + ' 已存在，请换一个，或在该行点「编辑」');
+  if (!id || !url) return alert(t('ID 与 Base URL 必填'));
+  if (!upEditing && lastUp.has(id)) return alert(t('ID {id} 已存在，请换一个，或在该行点「编辑」', {id}));
 
   const prev = upEditing ? lastUp.get(upEditing) : null;
   // 编辑时不回显密钥：留空表示沿用原来的
   const key = $('m_key').value.trim() || (prev ? (prev.api_key || '') : '');
-  const conc = parseInt($('m_concurrency').value || '1', 10) || 1;
 
   const body = {
     id, name: $('m_name').value.trim() || id, base_url: url, api_key: key,
-    concurrency: conc, enabled: $('m_enabled').value === '1'
+    concurrency: 0,           // 并发不再手工配置，0 表示不限
+    model_concurrency: {},    // 顺手清掉历史遗留的按模型额度
+    disabled_models: upOff.slice(),
+    enabled: $('m_enabled').value === '1'
   };
-  if (upRows.length) {
-    const ms = {};
-    upRows.forEach(r => { if (r.concurrency >= 1) ms[r.model] = r.concurrency; });
-    body.model_concurrency = ms;
-  } else if (prev && prev.model_concurrency) {
-    // 没点「获取模型」也没删空：保留原有按模型配置
-    body.model_concurrency = prev.model_concurrency;
-  }
 
   const r = await fetch('/api/upstreams', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-  if (!r.ok) { const t = await r.json(); return alert(t.error?.message || '保存失败'); }
+  if (!r.ok) { const j = await r.json(); return alert(j.error?.message || t('保存失败')); }
   closeUp();
   poll();
 }
 
 async function delUp(id) {
-  if (!confirm('删除上游 ' + id + ' ?')) return;
+  if (!confirm(t('删除上游 {id} ?', {id}))) return;
   await fetch('/api/upstreams/' + encodeURIComponent(id), {method:'DELETE'});
   poll();
 }
@@ -836,23 +2056,29 @@ async function probe(id) {
   poll();
 }
 
+// ---------- 导出配置 ----------
+// 服务端直接给 attachment，这里交给浏览器下载，不碰页面状态。
+function exportCfg() {
+  location.href = '/api/config/export';
+}
+
 // ---------- 重启 ----------
 // 两道关：先点「重启服务」开弹层，再点一次带 3 秒冷静期的「确认重启」。
 function askRestart() {
   const st = lastStatus;
   const n = st ? (st.inflight || []).length : 0;
-  $('rtitle').textContent = n ? `当前 ${n} 条进行中` : (st ? '当前无进行中请求' : '');
+  $('rtitle').textContent = n ? t('当前 {n} 条进行中', {n}) : (st ? t('当前无进行中请求') : '');
   $('rgo').disabled = true;
   let left = 3;
-  $('rgo').textContent = `确认重启（${left}）`;
+  $('rgo').textContent = t('确认重启（{n}）', {n: left});
   $('rmodal').classList.remove('hidden');
   clearInterval(rTimer);
   rTimer = setInterval(() => {
     left -= 1;
-    if (left > 0) { $('rgo').textContent = `确认重启（${left}）`; return; }
+    if (left > 0) { $('rgo').textContent = t('确认重启（{n}）', {n: left}); return; }
     clearInterval(rTimer);
     rTimer = null;
-    $('rgo').textContent = '确认重启';
+    $('rgo').textContent = t('确认重启');
     $('rgo').disabled = false;
   }, 1000);
 }
@@ -906,6 +2132,11 @@ document.querySelectorAll('.modal').forEach(m => {
     if (m.id === 'rmodal') closeRestart(); else closeUp();
   });
 });
+
+// 切页：先按 hash 落位，之后支持 #settings 深链
+applyI18n();
+go(location.hash.slice(1) || 'dash');
+window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'dash'));
 
 poll();
 setInterval(poll, 2000);

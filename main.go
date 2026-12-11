@@ -36,6 +36,7 @@ var (
 const watchInterval = time.Second
 
 // restartDelay 是重启时旧进程退出到新进程启动之间的间隔。
+// -watch-delay 的默认值也取自这里，两边不会各写一个数字。
 const restartDelay = 5 * time.Second
 
 func main() {
@@ -45,7 +46,7 @@ func main() {
 		showVer    = flag.Bool("version", false, "打印版本并退出")
 		watchPID   = flag.Int("watch-pid", 0, "内部：重启看护进程要等待的旧进程 PID")
 		watchAddr  = flag.String("watch-addr", "", "内部：等待释放的监听地址")
-		watchDelay = flag.Int("watch-delay", 5, "内部：旧进程退出后延迟多少秒再拉起")
+		watchDelay = flag.Int("watch-delay", int(restartDelay/time.Second), "内部：旧进程退出后等待多少秒再拉起")
 	)
 	flag.Parse()
 
@@ -102,7 +103,8 @@ func main() {
 	rt.ProbeAll(ctx)
 
 	app := server.New(st, rt, jr, version, webFS)
-	app.SetAddr(addr) // 状态页显示真正监听在哪，-listen 覆盖时不会撒谎
+	app.SetAddr(addr)               // 状态页显示真正监听在哪，-listen 覆盖时不会撒谎
+	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
 	// 面板里的「重启」：拉起看护进程后立刻退出，不管在飞请求；
 	// 配置已原子落盘，日志队列先冲掉，剩下的由看护进程按原参数拉起新实例。
 	app.SetRestart(func() {

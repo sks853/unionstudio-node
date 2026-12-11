@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,18 +31,19 @@ type Upstream struct {
 	Name             string         `json:"name"`
 	BaseURL          string         `json:"base_url"`
 	APIKey           string         `json:"api_key"`
-	Concurrency      int            `json:"concurrency"`                 // 该实例的默认并发额度，未单独配置的模型都用它
-	ModelConcurrency map[string]int `json:"model_concurrency,omitempty"` // 按模型覆盖默认并发额度，例如 {"模型A":1,"模型B":3}
+	Concurrency      int            `json:"concurrency"`                 // 默认并发额度，0 表示不限（不再默认 1）
+	ModelConcurrency map[string]int `json:"model_concurrency,omitempty"` // 按模型覆盖额度，0 或未配置表示不限
+	DisabledModels   []string       `json:"disabled_models,omitempty"`   // 作者排除的模型：探活后从池里过滤掉
 	TimeoutSec       int            `json:"timeout_sec"`                 // 单个请求的读超时，0 表示不限
 	Enabled          bool           `json:"enabled"`
 }
 
-// ConcurrencyFor 返回某个模型在这台实例上的并发额度。
+// ConcurrencyFor 返回某个模型在这台实例上的并发额度，0 表示不限。
 // 一台实例可能同时加载多个模型，各自的并行度并不相同，
 // 因此额度按 (实例, 模型) 计算，未单独配置时回落到默认值。
 func (u *Upstream) ConcurrencyFor(model string) int {
 	if u == nil {
-		return 1
+		return 0
 	}
 	if v, ok := u.ModelConcurrency[model]; ok && v > 0 {
 		return v
@@ -49,7 +51,20 @@ func (u *Upstream) ConcurrencyFor(model string) int {
 	if u.Concurrency > 0 {
 		return u.Concurrency
 	}
-	return 1
+	return 0
+}
+
+// DisabledModel 判断某个模型是否被作者从这台实例上排除。
+func (u *Upstream) DisabledModel(model string) bool {
+	if u == nil {
+		return false
+	}
+	for _, m := range u.DisabledModels {
+		if m == model {
+			return true
+		}
+	}
+	return false
 }
 
 // LogConfig 控制请求日志的落盘行为。
@@ -69,7 +84,7 @@ func (l LogConfig) MaxBody() int {
 	return *l.MaxBodyBytes
 }
 
-// Int 返回 int 的指针，供构造默认配置使用。
+// intPtr 返回 int 的指针，供构造默认配置使用。
 func intPtr(v int) *int { return &v }
 
 // RecentConfig 控制内存里的「最近请求」环形缓冲。
@@ -212,15 +227,20 @@ func validateUpstream(u *Upstream) error {
 	if err != nil || parsed.Host == "" {
 		return fmt.Errorf("base_url 无法解析: %q", u.BaseURL)
 	}
-	if u.Concurrency < 1 || u.Concurrency > 64 {
-		return fmt.Errorf("并发数必须在 1..64 之间，当前 %d", u.Concurrency)
+	if u.Concurrency < 0 || u.Concurrency > 64 {
+		return fmt.Errorf("并发数必须在 0..64 之间（0 表示不限），当前 %d", u.Concurrency)
 	}
 	for m, v := range u.ModelConcurrency {
 		if strings.TrimSpace(m) == "" {
 			return errors.New("model_concurrency 里的模型名不能为空")
 		}
-		if v < 1 || v > 64 {
-			return fmt.Errorf("model_concurrency[%s] 必须在 1..64 之间，当前 %d", m, v)
+		if v < 0 || v > 64 {
+			return fmt.Errorf("model_concurrency[%s] 必须在 0..64 之间（0 表示不限），当前 %d", m, v)
+		}
+	}
+	for _, m := range u.DisabledModels {
+		if strings.TrimSpace(m) == "" {
+			return errors.New("disabled_models 里的模型名不能为空")
 		}
 	}
 	if u.TimeoutSec < 0 || u.TimeoutSec > 3600 {
@@ -233,8 +253,9 @@ func normalizeUpstream(u *Upstream) {
 	u.ID = strings.TrimSpace(u.ID)
 	u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
 	u.APIKey = strings.TrimSpace(u.APIKey)
-	if u.Concurrency < 1 {
-		u.Concurrency = 1
+	// 并发 0 是合法值（不限并发），不能兜成 1——兜了就变成硬限流。
+	if u.Concurrency < 0 {
+		u.Concurrency = 0
 	}
 	// 深拷贝，避免快照与配置共享同一个 map。
 	if u.ModelConcurrency != nil {
@@ -243,6 +264,24 @@ func normalizeUpstream(u *Upstream) {
 			cp[k] = v
 		}
 		u.ModelConcurrency = cp
+	}
+	if len(u.DisabledModels) > 0 {
+		seen := make(map[string]bool, len(u.DisabledModels))
+		out := make([]string, 0, len(u.DisabledModels))
+		for _, m := range u.DisabledModels {
+			m = strings.TrimSpace(m)
+			if m == "" || seen[m] {
+				continue
+			}
+			seen[m] = true
+			out = append(out, m)
+		}
+		sort.Strings(out)
+		u.DisabledModels = out
+		// 已排除的模型不再保留按模型额度，免得排除后还留着一条看不见的配置。
+		for _, m := range out {
+			delete(u.ModelConcurrency, m)
+		}
 	}
 	if u.Name == "" {
 		u.Name = u.ID
@@ -314,14 +353,7 @@ func (s *Store) Get(id string) (*Upstream, bool) {
 	defer s.mu.RUnlock()
 	for _, u := range s.cfg.Upstreams {
 		if u.ID == id {
-			cp := *u
-			if u.ModelConcurrency != nil {
-				cp.ModelConcurrency = make(map[string]int, len(u.ModelConcurrency))
-				for k, v := range u.ModelConcurrency {
-					cp.ModelConcurrency[k] = v
-				}
-			}
-			return &cp, true
+			return cloneUpstream(u), true
 		}
 	}
 	return nil, false
@@ -595,6 +627,9 @@ func cloneUpstream(u *Upstream) *Upstream {
 			ms[k] = v
 		}
 		cp.ModelConcurrency = ms
+	}
+	if u.DisabledModels != nil {
+		cp.DisabledModels = append([]string{}, u.DisabledModels...)
 	}
 	return &cp
 }

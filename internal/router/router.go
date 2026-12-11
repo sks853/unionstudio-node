@@ -75,13 +75,24 @@ func (p *pool) setCap(cap int) { p.max.Store(int32(cap)) }
 func (p *pool) tryAcquire() bool {
 	for {
 		cur := p.inflight.Load()
-		if cur >= p.max.Load() {
+		// max <= 0 表示不限并发：只统计在飞数，不做准入限制。
+		if max := p.max.Load(); max > 0 && cur >= max {
 			return false
 		}
 		if p.inflight.CompareAndSwap(cur, cur+1) {
 			return true
 		}
 	}
+}
+
+// loadRatio 返回池的负载率，供多上游择优。额度为 0（不限）时按 0 处理，
+// 避免 0/0 得到 NaN 让排序彻底失效。
+func (p *pool) loadRatio() float64 {
+	m := p.max.Load()
+	if m <= 0 {
+		return 0
+	}
+	return float64(p.inflight.Load()) / float64(m)
 }
 
 func (p *pool) acquire(ctx context.Context) error {
@@ -337,14 +348,22 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 	}
 	s.fails = 0
 	s.Healthy = true
-	s.Models = models
+	// 作者在弹层里移除过的模型不进入可用池：模型列表按排除列表过滤后再下发与建池。
+	live := make([]string, 0, len(models))
+	for _, m := range models {
+		if u.DisabledModel(m) {
+			continue
+		}
+		live = append(live, m)
+	}
+	s.Models = live
 	s.LatencyMS = latency.Milliseconds()
 	s.LastError = ""
 
 	// 并发容量跟随配置与模型集合变化重建；额度按 (实例, 模型) 取，
 	// 同一实例上不同模型的并行度可以不同。已有池就地调整额度，不打断在飞请求。
 	want := map[string]bool{}
-	for _, m := range models {
+	for _, m := range live {
 		want[m] = true
 		key := u.ID + "\x00" + m
 		c := u.ConcurrencyFor(m)
@@ -355,7 +374,7 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 		}
 	}
 	// 清理已不存在的模型；但曾经配置过额度的模型即使暂时失联也保留并发池，
-	// 恢复后直接沿用，不用重新配置。
+	// 恢复后直接沿用，不用重新配置。被排除的模型一律删池，恢复时重新建。
 	prefix := u.ID + "\x00"
 	for key := range r.pools {
 		if len(key) <= len(prefix) || key[:len(prefix)] != prefix {
@@ -363,6 +382,10 @@ func (r *Router) Probe(ctx context.Context, u *store.Upstream) {
 		}
 		m := key[len(prefix):]
 		if want[m] {
+			continue
+		}
+		if u.DisabledModel(m) {
+			delete(r.pools, key)
 			continue
 		}
 		if _, configured := u.ModelConcurrency[m]; !configured {
@@ -505,9 +528,7 @@ func (r *Router) Acquire(ctx context.Context, model string) (*store.Upstream, fu
 
 	// 两轮：先挑负载率最低且能立刻拿到的，再退化为排队等待。
 	sort.Slice(cands, func(i, j int) bool {
-		li := float64(cands[i].p.inflight.Load()) / float64(cands[i].p.max.Load())
-		lj := float64(cands[j].p.inflight.Load()) / float64(cands[j].p.max.Load())
-		return li < lj
+		return cands[i].p.loadRatio() < cands[j].p.loadRatio()
 	})
 	for _, c := range cands {
 		if c.p.tryAcquire() {
@@ -628,6 +649,9 @@ func (r *Router) Snapshot(version string) Status {
 				live[m] = true
 			}
 			for m := range u.ModelConcurrency {
+				if u.DisabledModel(m) {
+					continue // 主动排除的模型不算失联
+				}
 				if !live[m] {
 					v.Lost = append(v.Lost, m)
 				}
