@@ -1,5 +1,5 @@
 {
-  "listen": "127.0.0.1:8080",
+  "listen": "localhost:8080",
   "queue_timeout_sec": 30,
   "probe_interval_sec": 5,
   "log": {
@@ -16,18 +16,18 @@
     {
       "id": "a",
       "name": "实例 A",
-      "base_url": "http://192.168.1.10:8000/v1",
+      "base_url": "http://localhost:8000/v1",
       "api_key": "",
-      "concurrency": 1,
+      "concurrency": 0,
       "timeout_sec": 0,
       "enabled": true
     },
     {
       "id": "b",
       "name": "实例 B",
-      "base_url": "http://192.168.1.11:8000/v1",
+      "base_url": "http://localhost:8001/v1",
       "api_key": "",
-      "concurrency": 1,
+      "concurrency": 0,
       "timeout_sec": 0,
       "enabled": false
     }

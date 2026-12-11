@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"embed"
 	"flag"
 	"fmt"
 	"log"
@@ -21,9 +20,6 @@ import (
 	"unionstudio/internal/server"
 	"unionstudio/internal/store"
 )
-
-//go:embed web
-var webFS embed.FS
 
 // 由构建脚本通过 -ldflags 注入，源码里保持可运行的占位值。
 var (
@@ -102,7 +98,7 @@ func main() {
 	rt.Start(ctx)
 	rt.ProbeAll(ctx)
 
-	app := server.New(st, rt, jr, version, webFS)
+	app := server.New(st, rt, jr, version)
 	app.SetAddr(addr)               // 状态页显示真正监听在哪，-listen 覆盖时不会撒谎
 	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
 	// 面板里的「重启」：拉起看护进程后立刻退出，不管在飞请求；

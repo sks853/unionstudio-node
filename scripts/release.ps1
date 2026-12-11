@@ -21,7 +21,7 @@ try {
         $ldflags = "-s -w -X main.version=$version -X main.commit=$commit"
         $env:GOOS = "linux"; $env:GOARCH = "amd64"
         New-Item -ItemType Directory -Force -Path "$dist/linux-amd64" | Out-Null
-        go build -trimpath -ldflags $ldflags -o "$dist/linux-amd64/unionstudio" .
+        go build -trimpath -ldflags $ldflags -o "$dist/linux-amd64/unionstudio" ./cmd/unionstudio
         Copy-Item config.example.json, CHANGELOG.md -Destination "$dist/linux-amd64"
         Compress-Archive -Path "$dist/linux-amd64/*" -DestinationPath "$dist/unionstudio-v$version-linux-amd64.zip" -Force
     }

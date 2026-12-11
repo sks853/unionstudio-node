@@ -18,7 +18,7 @@ try {
     Write-Host "构建 unionstudio $version ($commit)"
 
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-    go build -trimpath -ldflags $ldflags -o "$OutDir/unionstudio.exe" .
+    go build -trimpath -ldflags $ldflags -o "$OutDir/unionstudio.exe" ./cmd/unionstudio
     if ($LASTEXITCODE -ne 0) { throw "go build 失败" }
 
     $size = [math]::Round((Get-Item "$OutDir/unionstudio.exe").Length / 1MB, 2)

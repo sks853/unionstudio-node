@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"unionstudio/internal/journal"
 	"unionstudio/internal/router"
 	"unionstudio/internal/store"
+	"unionstudio/internal/web"
 )
 
 // Server 承载 HTTP 路由。
@@ -27,7 +27,6 @@ type Server struct {
 	version string
 	commit  string
 	builtAt string
-	web     fs.FS
 	client  *http.Client
 	addr    string
 	restart func()
@@ -47,14 +46,13 @@ func (s *Server) SetRestart(fn func()) { s.restart = fn }
 // SetAddr 记录实际监听地址（可能与配置文件里的不同，比如启动时用 -listen 覆盖）。
 func (s *Server) SetAddr(addr string) { s.addr = addr }
 
-// New 构造 Server。web 为内嵌的前端资源。
-func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string, web fs.FS) *Server {
+// New 构造 Server。前端页面由 internal/web 内嵌并按模板渲染。
+func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string) *Server {
 	return &Server{
 		st:      st,
 		rt:      rt,
 		jr:      jr,
 		version: version,
-		web:     web,
 		client: &http.Client{
 			// 不设整体超时：流式响应可能持续数分钟，超时由上游与客户端控制。
 			Transport: &http.Transport{
@@ -742,15 +740,17 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	raw, err := fs.ReadFile(s.web, "web/index.html")
-	if err != nil {
-		http.Error(w, "前端资源缺失", http.StatusInternalServerError)
-		log.Printf("读取前端失败: %v", err)
+	// 先渲染到内存再写响应：模板出错时还能给出 500，而不是吐半页再补错误。
+	var buf bytes.Buffer
+	page := web.Page{Title: "UnionStudio", Version: s.version}
+	if err := web.Render(&buf, "index.html", page); err != nil {
+		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
+		log.Printf("渲染页面失败: %v", err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(raw)
+	_, _ = w.Write(buf.Bytes())
 }
 
 // ---------- 配置导出 ----------

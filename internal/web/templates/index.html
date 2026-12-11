@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>UnionStudio</title>
+<meta name="app-version" content="{{.Version}}" />
+<title>{{.Title}}</title>
 <style>
   :root{
     --bg:#0b0e13; --bg2:#0e131a; --panel:#131a22; --panel2:#18212b; --panel3:#1f2a36;
@@ -500,7 +501,7 @@
     <div class="mrow">
       <div><label>ID</label><input id="m_id" placeholder="a" /></div>
       <div><label data-i18n="名称">名称</label><input id="m_name" placeholder="实例 A" /></div>
-      <div class="wide"><label>Base URL</label><input id="m_url" placeholder="http://192.168.1.10:8000/v1" /></div>
+      <div class="wide"><label>Base URL</label><input id="m_url" placeholder="http://localhost:8000/v1" /></div>
       <div><label>API Key</label><input id="m_key" data-i18n-ph="可留空" placeholder="可留空" /></div>
     </div>
     <div class="mbar">
