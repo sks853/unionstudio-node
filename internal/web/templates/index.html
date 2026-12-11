@@ -262,6 +262,10 @@
   input:hover,select:hover{border-color:var(--line3)}
   input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(76,141,255,.16)}
   input:disabled{color:var(--dim2);background:var(--panel2);cursor:not-allowed}
+  /* 勾选框不该继承输入框的整宽与内边距，否则会摊成一条蓝带 */
+  input[type=checkbox]{width:15px;height:15px;padding:0;accent-color:var(--accent);vertical-align:-2px}
+  label.chk{display:flex;align-items:center;gap:6px;margin:7px 0 0;font-size:12px;color:var(--dim);cursor:pointer}
+  label.chk input{margin:0}
   label{display:block;color:var(--dim);font-size:11px;margin-bottom:5px;letter-spacing:.2px}
 
   /* 参数面板：竖排，一项占满整行 */
@@ -596,7 +600,7 @@
       <div><label data-i18n="名称">名称</label><input id="m_name" placeholder="实例 A" /></div>
       <div class="wide"><label>Base URL</label><input id="m_url" placeholder="http://localhost:8000/v1" /></div>
       <div><label>API Key</label><input id="m_key" data-i18n-ph="可留空" placeholder="可留空" />
-        <label class="switch" id="m_clearWrap" style="display:none;margin-top:6px"><input type="checkbox" id="m_clear" /> <span data-i18n="清除已存密钥">清除已存密钥</span></label></div>
+        <label class="chk" id="m_clearWrap" style="display:none"><input type="checkbox" id="m_clear" /> <span data-i18n="清除已存密钥">清除已存密钥</span></label></div>
     </div>
     <div class="mbar">
       <button class="ghost" data-i18n="获取模型" onclick="fetchModels()">获取模型</button>
