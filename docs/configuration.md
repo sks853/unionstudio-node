@@ -38,6 +38,13 @@
       "timeout_sec": 0,
       "enabled": true
     }
+  ],
+  "plugins": [
+    {
+      "id": "some-source",
+      "disabled": false,
+      "values": { "token": "" }
+    }
   ]
 }
 ```
@@ -86,6 +93,16 @@
 | `disabled_models` | array | 空 | 排除的模型名，不影响探活，只从聚合视图与 `/v1/models` 里去掉 |
 | `timeout_sec` | int | 0 | 单请求总超时，0 表示不限 |
 | `enabled` | bool | true | 是否参与调度 |
+
+## 插件
+
+| 字段 | 类型 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | string | — | 插件标识，与插件目录名、清单 `id` 一致 |
+| `disabled` | bool | false | 停用标志；停用只改标志，插件目录与参数都保留 |
+| `values` | object | 空 | 清单声明过的参数值，字符串键值；凭据类字段留空表示沿用原值 |
+
+`plugins` 只记插件在这台机器上的选择，插件本体在 `<配置文件所在目录>/plugins/` 目录里。和上游 `api_key` 一样，这些选择存在主配置里，随热加载生效，配置导入导出会一并带上。目录里已经没有对应插件的条目会在界面上标为「目录缺失」，不会被自动删掉。
 
 ## 关于 0
 

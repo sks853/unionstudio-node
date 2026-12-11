@@ -9,12 +9,14 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"unionstudio/internal/journal"
 	netlisten "unionstudio/internal/listen"
+	"unionstudio/internal/plugin"
 	"unionstudio/internal/relaunch"
 	"unionstudio/internal/router"
 	"unionstudio/internal/server"
@@ -98,8 +100,34 @@ func main() {
 	rt.Start(ctx)
 	rt.ProbeAll(ctx)
 
+	// 插件目录跟配置文件放在一起：搬机器时把 plugins/ 与配置文件一起拷过去即可。
+	// 一律取绝对路径：相对路径会让插件进程的工作目录与可执行文件路径互相打架。
+	pluginRoot := filepath.Join(filepath.Dir(*configPath), "plugins")
+	if abs, err := filepath.Abs(pluginRoot); err == nil {
+		pluginRoot = abs
+	}
+	// 扫描要逐个起进程探测，放到后台做，别挡住监听。
+	pm := plugin.New(pluginRoot, st)
+	go func() {
+		pctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		defer cancel()
+		if err := pm.Reload(pctx); err != nil {
+			log.Printf("[插件] 扫描 %s 失败: %v", pm.Root(), err)
+		} else {
+			log.Printf("[插件] 已扫描 %s", pm.Root())
+		}
+	}()
+	// 配置文件里手改插件段同样算数：只有插件段变了才重建，避免每次改端口都全量探测。
+	st.OnChange(func(c *store.Config, cause error) {
+		if cause != nil || c == nil {
+			return
+		}
+		go pm.SyncConfig(ctx)
+	})
+
 	app := server.New(st, rt, jr, version)
 	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
+	app.SetPlugins(pm)
 
 	// 两个监听各管一摊：面板常驻，对外服务可停。
 	svc := netlisten.New(app.Handler())

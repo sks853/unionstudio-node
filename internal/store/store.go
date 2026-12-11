@@ -87,6 +87,15 @@ func (l LogConfig) MaxBody() int {
 // intPtr 返回 int 的指针，供构造默认配置使用。
 func intPtr(v int) *int { return &v }
 
+// PluginConfig 是一个插件在这台机器上的选择：启用与否、以及清单参数的值。
+// 插件本体在 <配置文件所在目录>/plugins/<id>/，这里只存用户在界面上做过的选择，
+// 所以换一份插件包升级时参数与停用状态都还在。
+type PluginConfig struct {
+	ID       string            `json:"id"`
+	Disabled bool              `json:"disabled,omitempty"` // 停用只改标志，插件目录与参数都保留
+	Values   map[string]string `json:"values,omitempty"`   // 清单声明过的参数值
+}
+
 // RecentConfig 控制内存里的「最近请求」环形缓冲。
 type RecentConfig struct {
 	Enabled bool `json:"enabled"` // 关闭后既不记录也不下发，页面不再渲染该面板
@@ -104,6 +113,9 @@ type Config struct {
 	Log              LogConfig    `json:"log"`
 	Recent           RecentConfig `json:"recent"`
 	Upstreams        []*Upstream  `json:"upstreams"`
+	// Plugins 只记插件在本机的选择，插件本体在 plugins/ 目录里。
+	// 目录里没有对应插件的条目会在界面上被标为「目录缺失」，不会被自动删掉。
+	Plugins []*PluginConfig `json:"plugins"`
 }
 
 // 常量约束，校验与前端提示共用。
@@ -170,6 +182,35 @@ func ApplyDefaults(c *Config) {
 			normalizeUpstream(u)
 		}
 	}
+	c.Plugins = normalizePlugins(c.Plugins)
+}
+
+// normalizePlugins 丢掉空条目并逐个归一，返回新切片（不与原切片共享底层数组）。
+func normalizePlugins(in []*PluginConfig) []*PluginConfig {
+	out := make([]*PluginConfig, 0, len(in))
+	for _, p := range in {
+		if p == nil {
+			continue
+		}
+		cp := *p
+		cp.ID = strings.TrimSpace(cp.ID)
+		if cp.ID == "" {
+			continue
+		}
+		if cp.Values != nil {
+			vs := make(map[string]string, len(cp.Values))
+			for k, v := range cp.Values {
+				k = strings.TrimSpace(k)
+				if k == "" {
+					continue
+				}
+				vs[k] = v
+			}
+			cp.Values = vs
+		}
+		out = append(out, &cp)
+	}
+	return out
 }
 
 // Validate 检查整份配置是否合法。
@@ -210,6 +251,23 @@ func Validate(c *Config) error {
 			return fmt.Errorf("上游 id 重复: %s", u.ID)
 		}
 		seen[u.ID] = true
+	}
+	// 插件条目的 id 同时是目录名与接口参数，不能为空也不能重复。
+	seenPlugin := map[string]bool{}
+	for i, p := range c.Plugins {
+		if p == nil {
+			return fmt.Errorf("plugins[%d] 为空", i)
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return fmt.Errorf("plugins[%d]: id 不能为空", i)
+		}
+		if len(p.ID) > 64 {
+			return fmt.Errorf("plugins[%d]: id 超过 64 字符", i)
+		}
+		if seenPlugin[p.ID] {
+			return fmt.Errorf("插件 id 重复: %s", p.ID)
+		}
+		seenPlugin[p.ID] = true
 	}
 	return nil
 }
@@ -431,6 +489,70 @@ func (s *Store) Delete(id string) error {
 	return s.saveOrRestore(prev)
 }
 
+// PluginConfigs 返回插件配置的深拷贝，调用方可以随意改。
+func (s *Store) PluginConfigs() []*PluginConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return clonePlugins(s.cfg.Plugins)
+}
+
+// PluginConfig 按 id 取一个插件配置；没有返回空值与 false。
+func (s *Store) PluginConfig(id string) (PluginConfig, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, p := range s.cfg.Plugins {
+		if p.ID == id {
+			return *clonePlugin(p), true
+		}
+	}
+	return PluginConfig{}, false
+}
+
+// PutPlugin 新增或按 id 覆盖一个插件配置，并落盘。
+func (s *Store) PutPlugin(p PluginConfig) error {
+	cp := clonePlugin(&p)
+	cp.ID = strings.TrimSpace(cp.ID)
+	if cp.ID == "" {
+		return errors.New("插件 id 不能为空")
+	}
+	if len(cp.ID) > 64 {
+		return fmt.Errorf("插件 id 超过 64 字符: %s", cp.ID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev := clone(s.cfg)
+	for i, old := range s.cfg.Plugins {
+		if old.ID == cp.ID {
+			s.cfg.Plugins[i] = cp
+			return s.saveOrRestore(prev)
+		}
+	}
+	s.cfg.Plugins = append(s.cfg.Plugins, cp)
+	return s.saveOrRestore(prev)
+}
+
+// DeletePlugin 按 id 摘掉插件配置，并落盘。
+// 只动配置，不碰插件目录——目录的删除由插件管理器负责。
+func (s *Store) DeletePlugin(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev := clone(s.cfg)
+	out := make([]*PluginConfig, 0, len(s.cfg.Plugins))
+	found := false
+	for _, p := range s.cfg.Plugins {
+		if p.ID == id {
+			found = true
+			continue
+		}
+		out = append(out, p)
+	}
+	if !found {
+		return fmt.Errorf("插件配置不存在: %s", id)
+	}
+	s.cfg.Plugins = out
+	return s.saveOrRestore(prev)
+}
+
 // Replace 用一份新配置整体替换当前配置，校验通过后落盘。
 func (s *Store) Replace(cfg *Config) error {
 	next := clone(cfg)
@@ -628,7 +750,35 @@ func clone(c *Config) *Config {
 		}
 		out.Upstreams = append(out.Upstreams, cloneUpstream(u))
 	}
+	out.Plugins = clonePlugins(c.Plugins)
 	return &out
+}
+
+// clonePlugins 深拷贝插件配置切片，values 不与原对象共享。
+func clonePlugins(in []*PluginConfig) []*PluginConfig {
+	out := make([]*PluginConfig, 0, len(in))
+	for _, p := range in {
+		if p == nil {
+			continue
+		}
+		out = append(out, clonePlugin(p))
+	}
+	return out
+}
+
+func clonePlugin(p *PluginConfig) *PluginConfig {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	if p.Values != nil {
+		vs := make(map[string]string, len(p.Values))
+		for k, v := range p.Values {
+			vs[k] = v
+		}
+		cp.Values = vs
+	}
+	return &cp
 }
 
 // cloneUpstream 深拷贝一个上游，model_concurrency 不与原对象共享。

@@ -38,6 +38,13 @@ curl http://127.0.0.1:8080/v1/models
 | `DELETE /api/upstreams/{id}` | 删除上游，同时清理运行态与并发池 |
 | `POST /api/upstreams/{id}/probe` | 立即探活一次 |
 | `POST /api/probe-models` | 按地址与密钥预览模型列表，不落配置 |
+| `GET /api/plugins` | 列出全部插件（含运行态） |
+| `POST /api/plugins/rescan` | 重新扫描插件目录并逐个探测 |
+| `POST /api/plugins/install` | 安装或升级插件包（multipart 上传，可多文件） |
+| `POST /api/plugins/{id}/toggle` | 启用或停用插件 |
+| `POST /api/plugins/{id}/config` | 保存插件参数 |
+| `POST /api/plugins/{id}/op` | 试运行一个插件动作（自定义动作入口） |
+| `DELETE /api/plugins/{id}` | 移除插件并删除目录 |
 | `POST /api/listen` | 换对外服务地址，或关掉 / 打开对外服务 |
 | `POST /api/restart` | 先应答再重启 |
 | `POST /api/stop` | 先应答再停止进程 |
@@ -208,6 +215,67 @@ curl http://127.0.0.1:8080/v1/models
 
 返回 `{ "models": ["m1", "m2"] }`；拉取失败返回 502 `probe_failed`。
 
+### 插件
+
+除安装接口外，请求与响应都是 JSON。各写操作的成功响应都带整份插件列表，界面做完动作直接重绘，不必再补一次 `GET /api/plugins`。
+
+统一载荷：
+
+```json
+{
+  "dir": "plugins",
+  "plugins": [
+    {
+      "id": "some-source",
+      "name": "示例来源",
+      "version": "0.1.0",
+      "description": "一句话说明",
+      "kind": "repo-source",
+      "container": "hub",
+      "ui_mode": "declarative",
+      "ui_layout": "hub",
+      "enabled": true,
+      "loaded": true,
+      "capable": ["search", "files"],
+      "offline": false,
+      "offline_msg": "",
+      "error": "",
+      "entry": "plugin.bin",
+      "dir": "plugins/some-source",
+      "timeout_sec": 30,
+      "checked_at": "2026-12-12T08:00:00Z",
+      "fields": [],
+      "notices": [],
+      "progress": null
+    }
+  ]
+}
+```
+
+`plugins[]` 每项字段：`id`、`name`、`version`、`description`、`kind`、`container`、`ui_mode`、`ui_layout`、`enabled`、`loaded`、`capable`、`offline`、`offline_msg`、`error`、`entry`、`dir`、`timeout_sec`、`checked_at`、`fields`（参数声明加当前值，凭据类只给末四位）、`notices`、`progress`。
+
+| 方法与路径 | 请求体 | 成功响应 |
+| --- | --- | --- |
+| `GET /api/plugins` | 无 | 200，统一载荷 `{dir, plugins[]}` |
+| `POST /api/plugins/rescan` | 无 | 200，`{ok: true, dir, plugins[]}` |
+| `POST /api/plugins/install` | `multipart/form-data`，字段名 `file`，可多个文件 | 200，`{ok: true, results[], dir, plugins[]}` |
+| `POST /api/plugins/{id}/toggle` | `{ "disabled": false }`，bool 必填 | 200，`{ok: true, id, enabled, dir, plugins[]}` |
+| `POST /api/plugins/{id}/config` | `{ "values": { "key": "value" } }`，字符串键值 | 200，`{ok: true, id, dir, plugins[]}` |
+| `POST /api/plugins/{id}/op` | `{ "op": "动作名", ... }`，固定字段 `query`/`page`/`size`/`repo`/`file`/`owner`，其余原样进 `args` | 200，`{ok: true, data}`；插件给了 `data` 就回 `data`，否则回整份响应 |
+| `DELETE /api/plugins/{id}` | 无 | 200，`{ok: true, id, dir, plugins[]}` |
+
+安装接口 `results[]` 每项：`file`（上传文件名，仅展示）、`ok`、`error`（失败原因）、`id`、`name`、`version`；某个包失败只影响它自己。上传体积上限 512 MiB；不是合法表单、没收到文件返回 400。
+
+错误状态码：
+
+| 状态码 | `type` | 语义 |
+| --- | --- | --- |
+| 400 | `bad_request` / `bad_form` / `no_file` / `bad_json` | 请求本身不合法：缺 `op`、参数无法序列化、未声明该能力、表单解析失败、没收到文件、不是合法 JSON |
+| 404 | `plugin_not_found` | 没有这个插件 |
+| 409 | `plugin_not_loaded` | 插件未加载：清单不可用、已停用、探测失败或未探测；容器形态之外的不可调用情形也走这里 |
+| 501 | `plugin_no_process` / `plugins_unsupported` | `kind=repo-container` 不起进程，不接受动作；或当前进程未注入插件管理器 |
+| 502 | `plugin_failed` | 插件进程没给出可用响应，或响应 `ok=false`；`message` 带插件返回的错误说明 |
+
 ### 重启与停止
 
 `POST /api/restart` 返回 `{ "ok": true, "inflight": 0, "delay_sec": 5 }`，随后拉起看护进程、父进程退出。连点只有第一次生效，第二次返回 409 `already_restarting`。重启后的新实例仍用当前实际监听地址，页面上换过的端口也算数。
@@ -279,6 +347,6 @@ curl http://127.0.0.1:8080/v1/models
 | 409 | 重启已经在进行中，或新监听地址绑不上（`listen_failed` / `admin_listen_failed`） |
 | 413 | 请求体超过 128 MiB |
 | 429 | 并发排队超时，`type` 为 `concurrency_exhausted` |
-| 501 | 当前进程没注入重启/停止/监听控制 |
-| 502 | 上游不可用或探活失败 |
+| 501 | 当前进程没注入重启/停止/监听控制；或插件为容器形态、未注入插件管理器（`plugin_no_process` / `plugins_unsupported`） |
+| 502 | 上游不可用或探活失败；插件调用失败或插件返回 `ok=false`（`plugin_failed`） |
 | 503 | 控制台端口上的 `/v1` 且对外服务已关（`service_stopped`） |

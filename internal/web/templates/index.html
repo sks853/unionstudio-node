@@ -360,6 +360,62 @@
   @media (prefers-reduced-motion:reduce){
     *{animation:none !important;transition:none !important}
   }
+
+  /* ---------- 插件页 ---------- */
+  textarea{
+    background:var(--bg2);color:var(--txt);border:1px solid var(--line2);border-radius:var(--radius-sm);
+    padding:7px 9px;font-size:12px;width:100%;font-family:var(--mono);line-height:1.6;resize:vertical;transition:border-color .15s,box-shadow .15s
+  }
+  textarea:hover{border-color:var(--line3)}
+  textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(76,141,255,.16)}
+  .plugin-bar{
+    display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:var(--radius);
+    background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);flex-wrap:wrap
+  }
+  .plugin-bar .pbdir{min-width:0;flex:1 1 320px;display:flex;flex-direction:column;gap:2px}
+  .plugin-bar .pblabel{font-size:11px;color:var(--dim)}
+  .plugin-bar .pbpath{font-family:var(--mono);font-size:11.5px;color:var(--txt);word-break:break-all;line-height:1.5}
+  .plugin-bar .pbacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .plugin-bar .pbcount{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .plugin-grid{display:flex;flex-direction:column;gap:14px;padding:14px}
+  .pcard{
+    background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);
+    padding:14px;display:flex;flex-direction:column;gap:9px
+  }
+  .pcard .prow{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .pcard .pname{font-size:13px;font-weight:600;color:var(--txt)}
+  .pcard .pver{font-family:var(--mono);font-size:11px;color:var(--dim2)}
+  .pcard .pmeta{font-family:var(--mono);font-size:11px;color:var(--dim2);word-break:break-all;line-height:1.5}
+  .pcard .pdesc{font-size:12px;color:var(--dim);line-height:1.6}
+  .pcard .perr{font-family:var(--mono);font-size:10.5px;color:var(--err);word-break:break-all;line-height:1.5}
+  .pcard .pacts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+  .pchips{display:flex;flex-wrap:wrap;gap:5px}
+  .cap-chip{
+    display:inline-flex;align-items:center;padding:2px 8px;border-radius:7px;
+    background:var(--panel3);border:1px solid var(--line);font-size:10.5px;color:var(--dim)
+  }
+  .cap-chip .nm{font-family:var(--mono)}
+  .pnotices{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--dim2);border-top:1px dashed var(--line2);padding-top:8px}
+  .pnotice{display:flex;gap:8px;align-items:baseline;line-height:1.5}
+  .pnotice .nt{font-family:var(--mono);font-size:10px;color:var(--dim2);flex:none}
+  .pnotice.info{color:var(--dim)} .pnotice.warn{color:var(--warn)} .pnotice.error{color:var(--err)}
+  .qhint{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:50%;background:var(--panel3);color:var(--dim2);font-size:10px;cursor:help;margin-left:4px}
+  .pfield{display:flex;flex-direction:column;gap:5px}
+  .pfield label{margin-bottom:0}
+  .install-result{display:flex;flex-direction:column;gap:8px;padding:0 14px 4px}
+  .ires{display:flex;gap:8px;align-items:baseline;font-size:11.5px;padding:7px 10px;border:1px solid var(--line2);border-radius:var(--radius-sm);background:var(--panel2)}
+  .ires.ok{border-color:rgba(61,220,132,.30);color:#9fecc2}
+  .ires.bad{border-color:rgba(255,107,107,.34);color:#ffb4b4}
+  .ires .ifile{font-family:var(--mono);color:var(--txt);flex:none}
+  .ires .imsg{font-family:var(--mono);font-size:10.5px;word-break:break-all;line-height:1.5}
+  .pfield .pfhint{font-size:10.5px;color:var(--dim2);line-height:1.5}
+  .pf-required{color:var(--err);margin-left:2px}
+  .op-result{
+    margin:0 16px;padding:10px 12px;border:1px solid var(--line2);border-radius:var(--radius-sm);
+    background:var(--bg2);font-family:var(--mono);font-size:11.5px;line-height:1.6;white-space:pre-wrap;
+    word-break:break-all;max-height:30vh;overflow:auto;color:var(--txt)
+  }
+  .op-result.err{border-color:rgba(255,107,107,.4);color:#ffb4b4}
 </style>
 </head>
 <body>
@@ -375,6 +431,7 @@
     <nav id="nav">
       <a data-page="dash" class="active" onclick="go('dash')"><span class="ico">▦</span><span data-i18n="面板">面板</span></a>
       <a data-page="settings" onclick="go('settings')"><span class="ico">⚙</span><span data-i18n="设置">设置</span></a>
+      <a data-page="plugins" onclick="go('plugins')"><span class="ico">🧩</span><span data-i18n="插件">插件</span></a>
     </nav>
     <div class="side-foot">
       <div class="side-meta"><span id="verSide">v-</span> · <span id="adminSide">-</span></div>
@@ -588,6 +645,40 @@
       </div><!-- /pcol -->
     </div>
   </div><!-- /page-settings -->
+
+  <div class="page hidden" id="page-plugins">
+    <div class="plugin-bar">
+      <div class="pbdir">
+        <span class="pblabel" data-i18n="插件目录">插件目录</span>
+        <span class="pbpath" id="pluginDir">-</span>
+      </div>
+      <div class="pbacts">
+        <span class="pbcount" id="pluginCount">-</span>
+        <button class="ghost mini" id="pluginRescanBtn" onclick="rescanPlugins()">
+          <span data-i18n="重新扫描">重新扫描</span>
+        </button>
+        <button class="primary mini" id="pluginInstallBtn" onclick="pickPluginZip()">
+          <span data-i18n="安装插件…">安装插件…</span>
+        </button>
+        <input type="file" id="pluginZipPick" class="hidden" accept=".zip" multiple onchange="installPlugins(this)" />
+      </div>
+    </div>
+
+    <section>
+      <h2>
+        <span class="title" data-i18n="插件">插件</span>
+        <span class="spacer mono" id="pluginListHint"></span>
+      </h2>
+      <div id="pluginInstallResult" class="plugin-grid hidden"></div>
+      <div id="pluginEmpty" class="empty">
+        <div data-i18n="还没有插件">还没有插件</div>
+        <div class="btnrow" style="justify-content:center;margin-top:10px">
+          <button class="primary mini" onclick="pickPluginZip()"><span data-i18n="安装插件…">安装插件…</span></button>
+        </div>
+      </div>
+      <div id="pluginCards" class="plugin-grid hidden"></div>
+    </section>
+  </div><!-- /page-plugins -->
 </main>
 </div><!-- /body -->
 </div><!-- /shell -->
@@ -646,6 +737,43 @@
   </div>
 </div>
 
+<div id="pmodel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pCfgTitle">
+  <div class="sheet">
+    <h3><span id="pCfgTitle" data-i18n="参数设置">参数设置</span><span class="spacer mono" id="pCfgState"></span></h3>
+    <div class="mbar"><span class="stat mono" id="pCfgMeta" style="padding:0"></span></div>
+    <div class="mlist" id="pCfgFields"></div>
+    <div class="stat" id="pCfgHint" style="padding:0 16px"></div>
+    <div class="mfoot">
+      <button data-i18n="取消" onclick="closePluginCfg()">取消</button>
+      <button class="primary" data-i18n="保存" onclick="savePluginCfg()">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="opmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="opTitle">
+  <div class="sheet">
+    <h3><span id="opTitle" data-i18n="自定义动作">自定义动作</span><span class="spacer mono" id="opState"></span></h3>
+    <div class="mrow">
+      <div class="wide">
+        <label data-i18n="动作名">动作名</label>
+        <input id="opName" placeholder="describe" />
+      </div>
+      <div class="wide">
+        <label data-i18n="参数（JSON，原样传给插件）">参数（JSON，原样传给插件）</label>
+        <textarea id="opJson" rows="5">{}</textarea>
+      </div>
+    </div>
+    <div class="mbar">
+      <span class="stat" style="padding:0" data-i18n="参数会原样传给插件，平台不解释其含义"></span>
+    </div>
+    <div id="opResult" class="op-result hidden"></div>
+    <div class="mfoot">
+      <button data-i18n="取消" onclick="closePluginOp()">取消</button>
+      <button class="primary" id="opRunBtn" data-i18n="运行动作" onclick="runPluginOp()">运行动作</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -656,7 +784,9 @@ const fmtDur = s => {
 };
 const fmtTime = iso => {
   const d = new Date(iso);
-  return isNaN(d) ? '-' : d.toLocaleTimeString(LOCALE[LANG] || 'en-GB', {hour12:false});
+  // 0001-01-01 这类零值时间不显示，否则会渲染成一个莫名其妙的时刻
+  if (isNaN(d) || d.getFullYear() < 1970) return '-';
+  return d.toLocaleTimeString(LOCALE[LANG] || 'en-GB', {hour12:false});
 };
 const fmtBytes = n => {
   if (!n) return '0 B';
@@ -884,6 +1014,42 @@ const EN = {
   "语言": "Language",
   "界面语言、调度、请求日志、近期记录与服务": "Language, scheduling, request log, recent table and service",
   "重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。": "Restarting cuts in-flight requests. Config and logs are flushed first, then the service comes back automatically.",
+  "插件": "Plugins",
+  "插件目录、能力与参数": "Plugin folder, capabilities and settings",
+  "插件目录": "Plugin folder",
+  "重新扫描": "Rescan",
+  "安装插件…": "Install plugin…",
+  "已加载 {n} / 共 {m}": "{n} loaded / {m} total",
+  "还没有插件": "No plugins yet",
+  "来源": "Source",
+  "容器": "Container",
+  "应用插件": "App",
+  "已加载": "Loaded",
+  "加载失败": "Load failed",
+  "离线冷却中": "Offline cooldown",
+  "超时（秒）": "Timeout (s)",
+  "最近探测": "Last probe",
+  "未声明能力": "No capabilities declared",
+  "试运行动作": "Test action",
+  "容器形态不接受自定义动作": "Container plugins do not accept custom actions",
+  "参数设置": "Settings",
+  "无参数项": "No parameters",
+  "正在保存…": "Saving…",
+  "保存参数失败": "Failed to save settings",
+  "自定义动作": "Custom action",
+  "动作名": "Action",
+  "参数（JSON，原样传给插件）": "Parameters (JSON, passed through to the plugin)",
+  "运行动作": "Run",
+  "参数会原样传给插件，平台不解释其含义": "Parameters are passed through; the platform does not interpret them",
+  "JSON 格式有误，请检查后再运行": "Invalid JSON; fix it before running",
+  "运行失败：": "Run failed: ",
+  "状态码 {code}": "Status {code}",
+  "暂无返回数据": "No data returned",
+  "正在扫描…": "Scanning…",
+  "扫描失败：": "Scan failed: ",
+  "移除后插件目录会被删除，插件参数一并清除": "The plugin folder and its parameters will be deleted",
+  "已安装 {id} · v{ver}": "Installed {id} · v{ver}",
+  "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Only the plugin framework is provided here; plugins run as one-shot processes when invoked (one JSON request, one JSON response).",
 };
 const RU = {
   "多上游聚合网关": "Мультиапстрим-шлюз",
@@ -1085,6 +1251,42 @@ const RU = {
   "界面语言": "Язык интерфейса",
   "语言": "Язык",
   "界面语言、调度、请求日志、近期记录与服务": "Язык, планирование, журнал запросов, последние записи и сервис",
+  "插件": "Плагины",
+  "插件目录、能力与参数": "Папка плагинов, возможности и параметры",
+  "插件目录": "Папка плагинов",
+  "重新扫描": "Пересканировать",
+  "安装插件…": "Установить плагин…",
+  "已加载 {n} / 共 {m}": "Загружено {n} / всего {m}",
+  "还没有插件": "Плагинов пока нет",
+  "来源": "Источник",
+  "容器": "Контейнер",
+  "应用插件": "Приложение",
+  "已加载": "Загружен",
+  "加载失败": "Ошибка загрузки",
+  "离线冷却中": "Офлайн-пауза",
+  "超时（秒）": "Таймаут (с)",
+  "最近探测": "Последняя проверка",
+  "未声明能力": "Возможности не объявлены",
+  "试运行动作": "Пробное действие",
+  "容器形态不接受自定义动作": "Контейнерные плагины не принимают произвольные действия",
+  "参数设置": "Параметры",
+  "无参数项": "Нет параметров",
+  "正在保存…": "Сохранение…",
+  "保存参数失败": "Не удалось сохранить параметры",
+  "自定义动作": "Произвольное действие",
+  "动作名": "Действие",
+  "参数（JSON，原样传给插件）": "Параметры (JSON, передаются плагину как есть)",
+  "运行动作": "Запуск",
+  "参数会原样传给插件，平台不解释其含义": "Параметры передаются как есть; платформа их не интерпретирует",
+  "JSON 格式有误，请检查后再运行": "Неверный JSON; исправьте перед запуском",
+  "运行失败：": "Сбой запуска: ",
+  "状态码 {code}": "Код {code}",
+  "暂无返回数据": "Данные не возвращены",
+  "正在扫描…": "Сканирование…",
+  "扫描失败：": "Сбой сканирования: ",
+  "移除后插件目录会被删除，插件参数一并清除": "Папка плагина и его параметры будут удалены",
+  "已安装 {id} · v{ver}": "Установлено {id} · v{ver}",
+  "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Здесь есть только каркас плагинов; при вызове плагин работает как одноразовый процесс (одна JSON-строка запроса, одна JSON-строка ответа).",
 };
 const FR = {
   "多上游聚合网关": "Passerelle multi-amont",
@@ -1286,6 +1488,42 @@ const FR = {
   "界面语言": "Langue de l’interface",
   "语言": "Langue",
   "界面语言、调度、请求日志、近期记录与服务": "Langue, ordonnancement, journal des requêtes, dernières entrées et service",
+  "插件": "Plugins",
+  "插件目录、能力与参数": "Dossier des plugins, capacités et réglages",
+  "插件目录": "Dossier des plugins",
+  "重新扫描": "Réanalyser",
+  "安装插件…": "Installer un plugin…",
+  "已加载 {n} / 共 {m}": "{n} chargés / {m} au total",
+  "还没有插件": "Aucun plugin pour l’instant",
+  "来源": "Source",
+  "容器": "Conteneur",
+  "应用插件": "App",
+  "已加载": "Chargé",
+  "加载失败": "Échec du chargement",
+  "离线冷却中": "Pause hors ligne",
+  "超时（秒）": "Délai (s)",
+  "最近探测": "Dernière sonde",
+  "未声明能力": "Aucune capacité déclarée",
+  "试运行动作": "Tester l’action",
+  "容器形态不接受自定义动作": "Les plugins conteneur n’acceptent pas d’action personnalisée",
+  "参数设置": "Réglages",
+  "无参数项": "Aucun paramètre",
+  "正在保存…": "Enregistrement…",
+  "保存参数失败": "Échec de l’enregistrement des réglages",
+  "自定义动作": "Action personnalisée",
+  "动作名": "Action",
+  "参数（JSON，原样传给插件）": "Paramètres (JSON, transmis au plugin tels quels)",
+  "运行动作": "Exécuter",
+  "参数会原样传给插件，平台不解释其含义": "Les paramètres sont transmis tels quels ; la plateforme ne les interprète pas",
+  "JSON 格式有误，请检查后再运行": "JSON invalide ; corrigez avant d’exécuter",
+  "运行失败：": "Échec de l’exécution : ",
+  "状态码 {code}": "Code {code}",
+  "暂无返回数据": "Aucune donnée renvoyée",
+  "正在扫描…": "Analyse…",
+  "扫描失败：": "Échec de l’analyse : ",
+  "移除后插件目录会被删除，插件参数一并清除": "Le dossier du plugin et ses paramètres seront supprimés",
+  "已安装 {id} · v{ver}": "Installé {id} · v{ver}",
+  "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Seul le cadre du plugin est fourni ; lors de l’appel, le plugin tourne en processus unique (une requête JSON, une réponse JSON).",
 };
 const DE = {
   "多上游聚合网关": "Multi-Upstream-Gateway",
@@ -1487,6 +1725,42 @@ const DE = {
   "界面语言": "Oberflächensprache",
   "语言": "Sprache",
   "界面语言、调度、请求日志、近期记录与服务": "Sprache, Planung, Anfrageprotokoll, letzte Einträge und Dienst",
+  "插件": "Plugins",
+  "插件目录、能力与参数": "Plugin-Ordner, Fähigkeiten und Einstellungen",
+  "插件目录": "Plugin-Ordner",
+  "重新扫描": "Neu scannen",
+  "安装插件…": "Plugin installieren…",
+  "已加载 {n} / 共 {m}": "{n} geladen / {m} gesamt",
+  "还没有插件": "Noch keine Plugins",
+  "来源": "Quelle",
+  "容器": "Container",
+  "应用插件": "App",
+  "已加载": "Geladen",
+  "加载失败": "Ladefehler",
+  "离线冷却中": "Offline-Abkühlung",
+  "超时（秒）": "Zeitlimit (s)",
+  "最近探测": "Letzte Prüfung",
+  "未声明能力": "Keine Fähigkeiten deklariert",
+  "试运行动作": "Aktion testen",
+  "容器形态不接受自定义动作": "Container-Plugins akzeptieren keine eigenen Aktionen",
+  "参数设置": "Einstellungen",
+  "无参数项": "Keine Parameter",
+  "正在保存…": "Wird gespeichert…",
+  "保存参数失败": "Einstellungen konnten nicht gespeichert werden",
+  "自定义动作": "Eigene Aktion",
+  "动作名": "Aktion",
+  "参数（JSON，原样传给插件）": "Parameter (JSON, unverändert an das Plugin)",
+  "运行动作": "Ausführen",
+  "参数会原样传给插件，平台不解释其含义": "Parameter werden unverändert weitergereicht; die Plattform wertet sie nicht aus",
+  "JSON 格式有误，请检查后再运行": "Ungültiges JSON; bitte vor dem Ausführen korrigieren",
+  "运行失败：": "Ausführung fehlgeschlagen: ",
+  "状态码 {code}": "Status {code}",
+  "暂无返回数据": "Keine Daten zurückgegeben",
+  "正在扫描…": "Scannen…",
+  "扫描失败：": "Scan fehlgeschlagen: ",
+  "移除后插件目录会被删除，插件参数一并清除": "Plugin-Ordner und zugehörige Parameter werden gelöscht",
+  "已安装 {id} · v{ver}": "Installiert {id} · v{ver}",
+  "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Es wird nur das Plugin-Grundgerüst bereitgestellt; Plugins laufen bei Aufruf als Einmalprozess (eine JSON-Anfrage, eine JSON-Antwort).",
 };
 const JA = {
   "多上游聚合网关": "マルチアップストリームゲートウェイ",
@@ -1688,6 +1962,42 @@ const JA = {
   "界面语言": "表示言語",
   "语言": "言語",
   "界面语言、调度、请求日志、近期记录与服务": "表示言語、スケジューリング、リクエストログ、最近の記録、サービス",
+  "插件": "プラグイン",
+  "插件目录、能力与参数": "プラグインフォルダ・機能・パラメータ",
+  "插件目录": "プラグインフォルダ",
+  "重新扫描": "再スキャン",
+  "安装插件…": "プラグインをインストール…",
+  "已加载 {n} / 共 {m}": "読み込み {n} / 計 {m}",
+  "还没有插件": "プラグインはまだありません",
+  "来源": "ソース",
+  "容器": "コンテナ",
+  "应用插件": "アプリ",
+  "已加载": "読み込み済み",
+  "加载失败": "読み込み失敗",
+  "离线冷却中": "オフライン冷却中",
+  "超时（秒）": "タイムアウト（秒）",
+  "最近探测": "最終プローブ",
+  "未声明能力": "機能の宣言なし",
+  "试运行动作": "アクションを試行",
+  "容器形态不接受自定义动作": "コンテナ型プラグインはカスタムアクションを受け付けません",
+  "参数设置": "パラメータ",
+  "无参数项": "パラメータなし",
+  "正在保存…": "保存中…",
+  "保存参数失败": "パラメータの保存に失敗しました",
+  "自定义动作": "カスタムアクション",
+  "动作名": "アクション名",
+  "参数（JSON，原样传给插件）": "パラメータ（JSON、そのままプラグインへ渡す）",
+  "运行动作": "実行",
+  "参数会原样传给插件，平台不解释其含义": "パラメータはそのまま渡され、プラットフォームは解釈しません",
+  "JSON 格式有误，请检查后再运行": "JSON が不正です。実行前に修正してください",
+  "运行失败：": "実行失敗：",
+  "状态码 {code}": "ステータス {code}",
+  "暂无返回数据": "返却データなし",
+  "正在扫描…": "スキャン中…",
+  "扫描失败：": "スキャン失敗：",
+  "移除后插件目录会被删除，插件参数一并清除": "プラグインフォルダとパラメータが削除されます",
+  "已安装 {id} · v{ver}": "インストール {id} · v{ver}",
+  "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "ここではプラグインの枠組みのみ提供します。呼び出し時にワンショットのプロセスとして動作します（1 行の JSON リクエスト、1 行の JSON レスポンス）。",
 };
 const KO = {
   "多上游聚合网关": "멀티 업스트림 게이트웨이",
@@ -1889,6 +2199,42 @@ const KO = {
   "界面语言": "인터페이스 언어",
   "语言": "언어",
   "界面语言、调度、请求日志、近期记录与服务": "언어, 스케줄링, 요청 로그, 최근 기록, 서비스",
+  "插件": "플러그인",
+  "插件目录、能力与参数": "플러그인 폴더, 기능 및 설정",
+  "插件目录": "플러그인 폴더",
+  "重新扫描": "다시 스캔",
+  "安装插件…": "플러그인 설치…",
+  "已加载 {n} / 共 {m}": "로드 {n} / 총 {m}",
+  "还没有插件": "플러그인이 없습니다",
+  "来源": "소스",
+  "容器": "컨테이너",
+  "应用插件": "앱",
+  "已加载": "로드됨",
+  "加载失败": "로드 실패",
+  "离线冷却中": "오프라인 쿨다운",
+  "超时（秒）": "타임아웃(초)",
+  "最近探测": "최근 프로브",
+  "未声明能力": "선언된 기능 없음",
+  "试运行动作": "동작 시험",
+  "容器形态不接受自定义动作": "컨테이너 플러그인은 사용자 정의 동작을 받지 않습니다",
+  "参数设置": "설정",
+  "无参数项": "매개변수 없음",
+  "正在保存…": "저장 중…",
+  "保存参数失败": "매개변수 저장 실패",
+  "自定义动作": "사용자 정의 동작",
+  "动作名": "동작 이름",
+  "参数（JSON，原样传给插件）": "매개변수(JSON, 그대로 플러그인에 전달)",
+  "运行动作": "실행",
+  "参数会原样传给插件，平台不解释其含义": "매개변수는 그대로 전달되며 플랫폼은 해석하지 않습니다",
+  "JSON 格式有误，请检查后再运行": "JSON 형식이 잘못되었습니다. 실행 전에 수정하세요",
+  "运行失败：": "실행 실패: ",
+  "状态码 {code}": "상태 코드 {code}",
+  "暂无返回数据": "반환 데이터 없음",
+  "正在扫描…": "스캔 중…",
+  "扫描失败：": "스캔 실패: ",
+  "移除后插件目录会被删除，插件参数一并清除": "플러그인 폴더와 매개변수가 삭제됩니다",
+  "已安装 {id} · v{ver}": "설치됨 {id} · v{ver}",
+  "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "여기서는 플러그인 프레임워크만 제공합니다. 호출 시 일회성 프로세스로 실행됩니다(JSON 요청 한 줄, JSON 응답 한 줄).",
 };
 // 支持的语言。中文零成本（key 就是中文原文），其余查表，
 // 表里缺的串先回退英文，英文也没有才显示原文。
@@ -1977,7 +2323,8 @@ let rTimer = null;
 // ---------- 左侧导航 ----------
 const PAGES = {
   dash:     { title: '面板', sub: '上游实例、聚合模型与最近请求' },
-  settings: { title: '设置', sub: '界面语言、调度、请求日志、近期记录与服务' }
+  settings: { title: '设置', sub: '界面语言、调度、请求日志、近期记录与服务' },
+  plugins:  { title: '插件', sub: '插件目录、能力与参数' }
 };
 
 function go(page) {
@@ -1993,6 +2340,7 @@ function go(page) {
     history.replaceState(null, '', page === 'dash' ? '#' : '#' + page);
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
+  if (page === 'plugins') loadPlugins();
 }
 
 function setConn(kind, text) {
@@ -2677,6 +3025,343 @@ async function doRestart() {
   setConn('bad', '重启后未能连上');
 }
 
+// ---------- 插件 ----------
+let pluginsCache = [];
+let pluginsDir = '';
+let cfgEditing = null;
+let opEditing = null;
+
+function pluginById(id) { return pluginsCache.find(p => p.id === id); }
+
+function applyPlugins(j) {
+  pluginsDir = (j && j.dir) || pluginsDir;
+  pluginsCache = (j && j.plugins) || [];
+  renderPlugins();
+}
+
+async function loadPlugins() {
+  try {
+    const r = await fetch('/api/plugins');
+    const j = await r.json().catch(() => ({}));
+    applyPlugins(j);
+    const hint = $('pluginListHint');
+    if (hint) hint.textContent = '';
+  } catch (e) {
+    const hint = $('pluginListHint');
+    if (hint) hint.textContent = t('连接中断');
+  }
+}
+
+function kindLabel(kind) {
+  if (kind === 'repo-source') return t('来源');
+  if (kind === 'repo-container') return t('容器');
+  if (kind === 'app') return t('应用插件');
+  return esc(kind || '');
+}
+
+function pluginStatus(p) {
+  if (!p.enabled) return ['idle', t('停用'), p.error || ''];
+  if (p.offline) return ['warn', t('离线冷却中'), p.offline_msg || p.error || ''];
+  if (p.loaded) return ['ok', t('已加载'), ''];
+  return ['bad', t('加载失败'), p.error || ''];
+}
+
+function renderNotices(notices) {
+  const list = (notices || []).slice(0, 5);
+  if (!list.length) return '';
+  const rows = list.map(n => {
+    const lv = ['info', 'warn', 'error'].indexOf(n.level) >= 0 ? n.level : 'info';
+    const time = n.at ? fmtTime(n.at) : '';
+    return '<div class="pnotice ' + lv + '"><span class="nt">' + esc(time) + '</span><span>' + esc(n.text || '') + '</span></div>';
+  }).join('');
+  return '<div class="pnotices">' + rows + '</div>';
+}
+
+function renderCard(p) {
+  const st = pluginStatus(p);
+  const caps = (p.capable || []).map(c => '<span class="cap-chip"><span class="nm">' + esc(c) + '</span></span>').join('');
+  const capsHtml = caps || '<span class="sub">' + t('未声明能力') + '</span>';
+  const meta = [
+    '<span class="mono">' + esc(p.id) + '</span>',
+    p.container ? t('容器') + ': ' + esc(p.container) : '',
+    t('超时（秒）') + ': ' + esc(p.timeout_sec == null ? '-' : p.timeout_sec),
+    t('最近探测') + ': ' + (p.checked_at ? fmtTime(p.checked_at) : '-')
+  ].filter(Boolean).join(' · ');
+  const errLine = (!p.loaded && p.error) ? '<div class="perr" title="' + esc(p.error) + '">' + esc(p.error) + '</div>' : '';
+  const isContainer = p.kind === 'repo-container';
+  const toggleLabel = p.enabled ? t('停用') : t('启用');
+  // 停用后试跑按钮一起锁住，避免留下点了只报 409 的按钮
+  const opDisabled = (isContainer || !p.enabled) ? ' disabled' : '';
+  const opTitle = isContainer ? t('容器形态不接受自定义动作') : '';
+  return '<div class="pcard" data-id="' + esc(p.id) + '">'
+    + '<div class="prow">'
+    + '<span class="pname">' + esc(p.name || p.id) + '</span>'
+    + '<span class="pver">' + esc(p.version || '') + '</span>'
+    + '<span class="tag">' + kindLabel(p.kind) + '</span>'
+    + '<span class="pill ' + st[0] + '" title="' + esc(st[2]) + '">' + st[1] + '</span>'
+    + '</div>'
+    + '<div class="pmeta">' + meta + '</div>'
+    + (p.description ? '<div class="pdesc">' + esc(p.description) + '</div>' : '')
+    + errLine
+    + '<div class="pchips">' + capsHtml + '</div>'
+    + renderNotices(p.notices || [])
+    + '<div class="pacts">'
+    + '<button class="ghost mini" onclick="openPluginCfg(\'' + esc(p.id) + '\')">' + t('设置') + '</button>'
+    + '<button class="ghost mini" onclick="togglePlugin(\'' + esc(p.id) + '\')">' + toggleLabel + '</button>'
+    + '<button class="ghost mini" onclick="openPluginOp(\'' + esc(p.id) + '\')"' + opDisabled + ' title="' + esc(opTitle) + '">' + t('试运行动作') + '</button>'
+    + '<button class="ghost danger mini" onclick="removePlugin(\'' + esc(p.id) + '\')">' + t('移除') + '</button>'
+    + '</div>'
+    + '</div>';
+}
+
+function renderPlugins() {
+  const dirEl = $('pluginDir');
+  if (dirEl) dirEl.textContent = pluginsDir || '-';
+  const loaded = pluginsCache.filter(p => p.loaded).length;
+  const total = pluginsCache.length;
+  const cnt = $('pluginCount');
+  if (cnt) cnt.textContent = t('已加载 {n} / 共 {m}', {n: loaded, m: total});
+  const cards = $('pluginCards');
+  const empty = $('pluginEmpty');
+  if (!total) {
+    if (cards) cards.classList.add('hidden');
+    if (empty) empty.classList.remove('hidden');
+  } else {
+    if (cards) { cards.classList.remove('hidden'); cards.innerHTML = pluginsCache.map(renderCard).join(''); }
+    if (empty) empty.classList.add('hidden');
+  }
+}
+
+async function rescanPlugins() {
+  const btn = $('pluginRescanBtn');
+  const hint = $('pluginListHint');
+  if (btn) btn.disabled = true;
+  if (hint) hint.textContent = t('正在扫描…');
+  try {
+    const r = await fetch('/api/plugins/rescan', {method: 'POST'});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      if (hint) hint.textContent = t('扫描失败：') + (j.error && j.error.message ? j.error.message : r.status);
+    } else {
+      applyPlugins(j);
+      if (hint) hint.textContent = '';
+    }
+  } catch (e) {
+    if (hint) hint.textContent = t('扫描失败：') + t('连接中断');
+  }
+  if (btn) btn.disabled = false;
+}
+
+async function togglePlugin(id) {
+  const p = pluginById(id);
+  if (!p) return;
+  try {
+    const r = await fetch('/api/plugins/' + encodeURIComponent(id) + '/toggle', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({disabled: !!p.enabled})
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert((j.error && j.error.message) || t('操作失败')); return; }
+    if (j.plugins) applyPlugins({dir: pluginsDir, plugins: j.plugins}); else loadPlugins();
+  } catch (e) { alert(t('操作失败')); }
+}
+
+function isSecretField(f) {
+  if (f.type === 'password') return true;
+  return /token|key|secret|password/i.test(f.key || '');
+}
+
+function renderCfgField(f) {
+  const secret = isSecretField(f);
+  const inputType = f.type === 'number' ? 'number' : (secret ? 'password' : 'text');
+  const req = f.required ? '<span class="pf-required">*</span>' : '';
+  const qhint = f.hint ? '<span class="qhint" title="' + esc(f.hint) + '">?</span>' : '';
+  const placeholder = f.placeholder || f.default || '';
+  let control;
+  if (f.type === 'bool') {
+    const v = String(f.value ?? '').toLowerCase();
+    control = '<select data-key="' + esc(f.key) + '" data-type="bool">'
+      + '<option value="1"' + (v === '1' || v === 'true' ? ' selected' : '') + '>' + t('是') + '</option>'
+      + '<option value="0"' + (v !== '1' && v !== 'true' ? ' selected' : '') + '>' + t('否') + '</option>'
+      + '</select>';
+  } else if (f.type === 'select') {
+    const opts = (f.options || []).map(o => {
+      const sel = String(f.value) === String(o.value) ? ' selected' : '';
+      return '<option value="' + esc(o.value) + '"' + sel + '>' + esc(o.label || o.value) + '</option>';
+    }).join('');
+    control = '<select data-key="' + esc(f.key) + '" data-type="select">' + opts + '</select>';
+  } else {
+    control = '<input data-key="' + esc(f.key) + '" data-type="' + esc(f.type || 'text') + '" type="' + inputType
+      + '" placeholder="' + esc(placeholder) + '" value="' + esc(f.value ?? '') + '" />';
+  }
+  return '<div class="pfield"><label>' + esc(f.label || f.key) + req + qhint + '</label>' + control + '</div>';
+}
+
+function openPluginCfg(id) {
+  const p = pluginById(id);
+  if (!p) return;
+  cfgEditing = p;
+  $('pCfgTitle').textContent = t('参数设置') + ' · ' + (p.name || p.id);
+  $('pCfgMeta').textContent = p.id + (p.version ? ' · v' + p.version : '');
+  $('pCfgHint').textContent = '';
+  const fields = p.fields || [];
+  $('pCfgFields').innerHTML = fields.length
+    ? fields.map(renderCfgField).join('')
+    : '<div class="stat" style="padding:10px 0">' + t('无参数项') + '</div>';
+  $('pmodel').classList.remove('hidden');
+}
+
+function closePluginCfg() {
+  cfgEditing = null;
+  $('pmodel').classList.add('hidden');
+}
+
+async function savePluginCfg() {
+  if (!cfgEditing) return;
+  const id = cfgEditing.id;
+  const values = {};
+  const inputs = $('pCfgFields').querySelectorAll('input,select');
+  inputs.forEach(el => {
+    const f = (cfgEditing.fields || []).find(x => x.key === el.dataset.key);
+    if (!f) return;
+    const v = el.value;
+    const cur = String(f.value ?? '');
+    if (v === '' || v === cur) return;
+    values[f.key] = v;
+  });
+  $('pCfgHint').textContent = t('正在保存…');
+  try {
+    const r = await fetch('/api/plugins/' + encodeURIComponent(id) + '/config', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({values})
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { $('pCfgHint').textContent = (j.error && j.error.message) || t('保存参数失败'); return; }
+    if (j.plugins) applyPlugins({dir: pluginsDir, plugins: j.plugins}); else loadPlugins();
+    closePluginCfg();
+  } catch (e) { $('pCfgHint').textContent = t('保存参数失败'); }
+}
+
+function openPluginOp(id) {
+  const p = pluginById(id);
+  if (!p) return;
+  opEditing = p;
+  $('opTitle').textContent = t('自定义动作') + ' · ' + (p.name || p.id);
+  $('opState').textContent = p.id;
+  const builtin = ['describe', 'probe'];
+  const first = (p.capable || []).find(c => !builtin.includes(String(c).toLowerCase()));
+  $('opName').value = first || '';
+  $('opJson').value = '{}';
+  const res = $('opResult');
+  res.className = 'op-result hidden';
+  res.textContent = '';
+  $('opRunBtn').disabled = false;
+  $('opmodal').classList.remove('hidden');
+}
+
+function closePluginOp() {
+  opEditing = null;
+  $('opmodal').classList.add('hidden');
+}
+
+async function runPluginOp() {
+  if (!opEditing) return;
+  const id = opEditing.id;
+  const op = $('opName').value.trim();
+  const res = $('opResult');
+  let params = {};
+  const raw = $('opJson').value.trim();
+  if (raw) {
+    try { params = JSON.parse(raw); }
+    catch (e) {
+      res.className = 'op-result err';
+      res.textContent = t('JSON 格式有误，请检查后再运行');
+      return;
+    }
+  }
+  const body = Object.assign({op: op}, params);
+  $('opRunBtn').disabled = true;
+  try {
+    const r = await fetch('/api/plugins/' + encodeURIComponent(id) + '/op', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    });
+    const j = await r.json().catch(() => ({}));
+    res.classList.remove('hidden');
+    if (!r.ok) {
+      res.classList.add('err');
+      res.textContent = t('运行失败：') + (j.error && j.error.message ? j.error.message : r.status)
+        + '\n' + t('状态码 {code}', {code: r.status});
+    } else {
+      res.classList.remove('err');
+      res.textContent = (j.data === undefined || j.data === null)
+        ? t('暂无返回数据')
+        : JSON.stringify(j.data, null, 2);
+    }
+  } catch (e) {
+    res.className = 'op-result err';
+    res.textContent = t('运行失败：') + t('连接中断');
+  }
+  $('opRunBtn').disabled = false;
+}
+
+async function removePlugin(id) {
+  const p = pluginById(id);
+  if (!p) return;
+  if (!confirm(t('移除后插件目录会被删除，插件参数一并清除'))) return;
+  try {
+    const r = await fetch('/api/plugins/' + encodeURIComponent(id), {method: 'DELETE'});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { alert((j.error && j.error.message) || t('操作失败')); return; }
+    // 移除成功后把上次的安装结果条一起收掉，避免留下过期的“已安装”提示
+    const box = $('pluginInstallResult');
+    if (box) { box.innerHTML = ''; box.classList.add('hidden'); }
+    if (j.plugins) applyPlugins({dir: pluginsDir, plugins: j.plugins}); else loadPlugins();
+  } catch (e) { alert(t('操作失败')); }
+}
+
+function pickPluginZip() { $('pluginZipPick').click(); }
+
+async function installPlugins(input) {
+  // 先把文件塞进 FormData，再清空 input：files 是活引用，先清 value 会把它一起清空，导致点了没反应
+  const files = input.files || [];
+  if (!files.length) return;
+  const fd = new FormData();
+  for (let i = 0; i < files.length; i++) fd.append('file', files[i]);
+  input.value = '';
+  const btn = $('pluginInstallBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('/api/plugins/install', {method: 'POST', body: fd});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      renderInstallResults([{file: '', ok: false, error: (j.error && j.error.message) || ('HTTP ' + r.status)}]);
+    } else {
+      renderInstallResults(j.results || []);
+      applyPlugins({dir: j.dir || pluginsDir, plugins: j.plugins || pluginsCache});
+    }
+  } catch (e) {
+    renderInstallResults([{file: '', ok: false, error: t('连接中断')}]);
+  }
+  if (btn) btn.disabled = false;
+}
+
+function renderInstallResults(results) {
+  const box = $('pluginInstallResult');
+  if (!box) return;
+  const rows = results.map(x => {
+    const ok = !!x.ok;
+    const msg = ok
+      ? (x.id ? t('已安装 {id} · v{ver}', {id: x.id, ver: x.version || '-'}) : '')
+      : (x.error || '');
+    return '<div class="ires ' + (ok ? 'ok' : 'bad') + '">'
+      + '<span class="ifile">' + esc(x.file || '') + '</span>'
+      + '<span class="imsg">' + esc(msg) + '</span></div>';
+  }).join('');
+  box.innerHTML = rows;
+  box.classList.remove('hidden');
+}
+
 $('c_log').addEventListener('change', () => { logDirty = true; syncVis(); });
 $('c_recent').addEventListener('change', () => {
   recentDirty = true;
@@ -2688,11 +3373,16 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   if (!$('rmodal').classList.contains('hidden')) closeRestart();
   else if (!$('modal').classList.contains('hidden')) closeUp();
+  else if (!$('pmodel').classList.contains('hidden')) closePluginCfg();
+  else if (!$('opmodal').classList.contains('hidden')) closePluginOp();
 });
 document.querySelectorAll('.modal').forEach(m => {
   m.addEventListener('mousedown', e => {
     if (e.target !== m) return;
-    if (m.id === 'rmodal') closeRestart(); else closeUp();
+    if (m.id === 'rmodal') closeRestart();
+    else if (m.id === 'modal') closeUp();
+    else if (m.id === 'pmodel') closePluginCfg();
+    else if (m.id === 'opmodal') closePluginOp();
   });
 });
 

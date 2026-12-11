@@ -5,16 +5,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"mime/multipart"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"unionstudio/internal/journal"
 	"unionstudio/internal/listen"
+	"unionstudio/internal/plugin"
 	"unionstudio/internal/router"
 	"unionstudio/internal/store"
 	"unionstudio/internal/web"
@@ -25,6 +30,7 @@ type Server struct {
 	st      *store.Store
 	rt      *router.Router
 	jr      *journal.Journal
+	pm      *plugin.Manager
 	version string
 	commit  string
 	builtAt string
@@ -58,6 +64,9 @@ func (s *Server) SetListen(ls *listen.Server) { s.ls = ls }
 
 // SetAdminListen 注入管理面板的监听管理器。它常驻，面板的开关碰不到它。
 func (s *Server) SetAdminListen(ls *listen.Server) { s.als = ls }
+
+// SetPlugins 注入插件管理器；不注入时插件接口一律 501。
+func (s *Server) SetPlugins(pm *plugin.Manager) { s.pm = pm }
 
 // currentAddr 返回此刻真正在监听的地址；未监听时为空。
 func (s *Server) currentAddr() string {
@@ -133,6 +142,15 @@ func (s *Server) routes(withV1 bool) http.Handler {
 	mux.HandleFunc("POST /api/listen", s.handleListen)
 	mux.HandleFunc("POST /api/restart", s.handleRestart)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
+
+	// 插件：列表、扫描、安装、启停、参数与自定义动作。
+	mux.HandleFunc("GET /api/plugins", s.handlePlugins)
+	mux.HandleFunc("POST /api/plugins/rescan", s.handlePluginsRescan)
+	mux.HandleFunc("POST /api/plugins/install", s.handlePluginInstall)
+	mux.HandleFunc("POST /api/plugins/{id}/toggle", s.handlePluginToggle)
+	mux.HandleFunc("POST /api/plugins/{id}/config", s.handlePluginConfig)
+	mux.HandleFunc("POST /api/plugins/{id}/op", s.handlePluginOp)
+	mux.HandleFunc("DELETE /api/plugins/{id}", s.handlePluginDelete)
 
 	mux.HandleFunc("GET /", s.handleIndex)
 	return mux
@@ -941,6 +959,274 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---------- 插件 ----------
+
+// maxPluginUpload 是单次安装请求的体积上限，比包内解压上限略宽一点：
+// zip 已经压缩过，正常不会超过它。
+const maxPluginUpload = 512 << 20
+
+// pluginState 是插件接口的统一载荷：插件目录 + 当前全部插件。
+// 每个写操作都带整份列表，界面做完动作直接重绘，不必再补一次 GET。
+type pluginState struct {
+	Dir     string        `json:"dir"`
+	Plugins []plugin.Info `json:"plugins"`
+}
+
+func (s *Server) plugins() pluginState {
+	return pluginState{Dir: s.pm.Root(), Plugins: s.pm.List()}
+}
+
+// requirePlugins 统一处理「没有插件管理器」的情况。
+func (s *Server) requirePlugins(w http.ResponseWriter) bool {
+	if s.pm == nil {
+		writeErr(w, http.StatusNotImplemented, "plugins_unsupported", "当前进程未启用插件框架")
+		return false
+	}
+	return true
+}
+
+func (s *Server) handlePlugins(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.plugins())
+}
+
+func (s *Server) handlePluginsRescan(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	// 扫描要逐个起进程探测，给足时间但别无限等。
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	if err := s.pm.Reload(ctx); err != nil {
+		writeErr(w, http.StatusInternalServerError, "rescan_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK bool `json:"ok"`
+		pluginState
+	}{true, s.plugins()})
+}
+
+// installResult 是一个包的处理结果。一次装多个包时，某个包失败只影响它自己。
+type installResult struct {
+	File    string `json:"file"`
+	OK      bool   `json:"ok"`
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Version string `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (s *Server) handlePluginInstall(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxPluginUpload+(8<<20))
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_form",
+			"请用 multipart/form-data 上传插件包（字段名 file）: "+err.Error())
+		return
+	}
+	if r.MultipartForm != nil {
+		defer func() { _ = r.MultipartForm.RemoveAll() }()
+	}
+	files := r.MultipartForm.File["file"]
+	if len(files) == 0 {
+		writeErr(w, http.StatusBadRequest, "no_file", "没有收到插件包")
+		return
+	}
+
+	tmp, err := os.MkdirTemp("", "unionstudio-plugin-")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "temp_failed", err.Error())
+		return
+	}
+	defer os.RemoveAll(tmp)
+
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+
+	results := make([]installResult, 0, len(files))
+	for i, fh := range files {
+		res := installResult{File: fh.Filename}
+		// 上传文件名只用来展示；落盘用序号命名，避免重名与路径穿越。
+		path := filepath.Join(tmp, fmt.Sprintf("%d.zip", i))
+		if err := saveUpload(fh, path); err != nil {
+			res.Error = err.Error()
+			results = append(results, res)
+			continue
+		}
+		inst, err := s.pm.Install(ctx, path)
+		if err != nil {
+			res.Error = err.Error()
+			results = append(results, res)
+			continue
+		}
+		res.OK, res.ID, res.Name, res.Version = true, inst.ID, inst.Name, inst.Version
+		results = append(results, res)
+	}
+
+	writeJSON(w, http.StatusOK, struct {
+		OK      bool            `json:"ok"`
+		Results []installResult `json:"results"`
+		pluginState
+	}{true, results, s.plugins()})
+}
+
+// saveUpload 把上传的包落到临时文件。上传体积已由 MaxBytesReader 兜住。
+func saveUpload(fh *multipart.FileHeader, dst string) error {
+	src, err := fh.Open()
+	if err != nil {
+		return fmt.Errorf("读取上传内容失败: %w", err)
+	}
+	defer src.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("写入临时文件失败: %w", err)
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		_ = out.Close()
+		return fmt.Errorf("写入临时文件失败: %w", err)
+	}
+	return out.Close()
+}
+
+func (s *Server) handlePluginToggle(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	id := r.PathValue("id")
+	var p struct {
+		Disabled *bool `json:"disabled"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&p); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	if p.Disabled == nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", "disabled 必填")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	if err := s.pm.SetEnabled(ctx, id, !*p.Disabled); err != nil {
+		s.writePluginErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK      bool   `json:"ok"`
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+		pluginState
+	}{true, id, !*p.Disabled, s.plugins()})
+}
+
+func (s *Server) handlePluginConfig(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	id := r.PathValue("id")
+	var p struct {
+		Values map[string]string `json:"values"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&p); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad_json", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	if err := s.pm.SetValues(ctx, id, p.Values); err != nil {
+		s.writePluginErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK bool   `json:"ok"`
+		ID string `json:"id"`
+		pluginState
+	}{true, id, s.plugins()})
+}
+
+// handlePluginOp 把一次动作转给插件执行，也就是协议第 6.3 节的自定义动作入口。
+func (s *Server) handlePluginOp(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	id := r.PathValue("id")
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "read_failed", err.Error())
+		return
+	}
+	body := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &body); err != nil {
+			writeErr(w, http.StatusBadRequest, "bad_json", "请求体不是合法 JSON 对象")
+			return
+		}
+	}
+	op := ""
+	if v, ok := body["op"]; ok {
+		op = strings.TrimSpace(strings.Trim(string(v), `"`))
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 11*time.Minute)
+	defer cancel()
+	resp, err := s.pm.Call(ctx, id, op, body)
+	if err != nil {
+		s.writePluginErr(w, err)
+		return
+	}
+	if !resp.OK {
+		msg := strings.TrimSpace(resp.Error)
+		if msg == "" {
+			msg = "插件返回失败"
+		}
+		writeErr(w, http.StatusBadGateway, "plugin_failed", msg)
+		return
+	}
+	// 插件没给 data 时，把整份响应体当成 data 交回去。
+	out := map[string]any{"ok": true}
+	if len(resp.Data) > 0 && string(resp.Data) != "null" {
+		out["data"] = resp.Data
+	} else {
+		out["data"] = resp
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handlePluginDelete(w http.ResponseWriter, r *http.Request) {
+	if !s.requirePlugins(w) {
+		return
+	}
+	id := r.PathValue("id")
+	if err := s.pm.Uninstall(id); err != nil {
+		s.writePluginErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		OK bool   `json:"ok"`
+		ID string `json:"id"`
+		pluginState
+	}{true, id, s.plugins()})
+}
+
+// writePluginErr 把管理器错误映射成 HTTP 状态码，与协议第 6.3 节对齐。
+func (s *Server) writePluginErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, plugin.ErrUnknown):
+		writeErr(w, http.StatusNotFound, "plugin_not_found", err.Error())
+	case errors.Is(err, plugin.ErrContainer):
+		writeErr(w, http.StatusNotImplemented, "plugin_no_process", err.Error())
+	case errors.Is(err, plugin.ErrNotLoaded):
+		writeErr(w, http.StatusConflict, "plugin_not_loaded", err.Error())
+	case errors.Is(err, plugin.ErrBadParams), errors.Is(err, plugin.ErrCapability):
+		writeErr(w, http.StatusBadRequest, "bad_request", err.Error())
+	default:
+		writeErr(w, http.StatusBadGateway, "plugin_failed", err.Error())
+	}
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
