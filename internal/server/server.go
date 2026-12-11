@@ -847,6 +847,7 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 		Name             *string         `json:"name"`
 		BaseURL          *string         `json:"base_url"`
 		APIKey           *string         `json:"api_key"`
+		ClearAPIKey      bool            `json:"clear_api_key"`
 		Concurrency      *int            `json:"concurrency"`
 		ModelConcurrency *map[string]int `json:"model_concurrency"`
 		DisabledModels   *[]string       `json:"disabled_models"`
@@ -879,8 +880,11 @@ func (s *Server) handlePutUpstream(w http.ResponseWriter, r *http.Request) {
 	if in.BaseURL != nil {
 		u.BaseURL = *in.BaseURL
 	}
-	// 空 key 表示「沿用原值」，界面上编辑时本来就不回显密钥
-	if in.APIKey != nil && strings.TrimSpace(*in.APIKey) != "" {
+	// 空 key 表示「沿用原值」，界面上编辑时本来就不回显密钥；
+	// 想真正清空必须显式带 clear_api_key。
+	if in.ClearAPIKey {
+		u.APIKey = ""
+	} else if in.APIKey != nil && strings.TrimSpace(*in.APIKey) != "" {
 		u.APIKey = *in.APIKey
 	}
 	if in.Concurrency != nil {
