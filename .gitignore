@@ -7,6 +7,10 @@
 config.json
 config.local.json
 
+# 请求日志：正文含完整对话，属本机数据
+/logs/
+*.jsonl
+
 # 编辑器与临时文件
 .vscode/
 .idea/
