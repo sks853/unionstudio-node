@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -131,6 +132,27 @@ func (s *Server) serveLocked(ln net.Listener) {
 			log.Printf("[listen] 服务退出: %v", err)
 		}
 	}()
+}
+
+// SameAddr 判断两个监听地址是否指向同一个绑定目标。
+// 启动时要拿它确认管理端口与对外端口没配成同一个。
+func SameAddr(a, b string) bool { return sameAddr(a, b) }
+
+// ShiftPort 把地址的端口加 n，主机保持不变；用于端口撞车时顺延一位。
+func ShiftPort(addr string, n int) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	v, err := strconv.Atoi(port)
+	if err != nil {
+		return addr
+	}
+	v += n
+	if v > 65535 {
+		v = 1
+	}
+	return net.JoinHostPort(host, strconv.Itoa(v))
 }
 
 // sameAddr 比较两个监听地址是否指向同一个绑定目标。

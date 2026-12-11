@@ -95,7 +95,10 @@ type RecentConfig struct {
 
 // Config 是落盘的完整配置。
 type Config struct {
-	Listen           string       `json:"listen"`
+	Listen string `json:"listen"`
+	// AdminListen 是管理面板与 /api 的地址，和对外服务分开：
+	// 停掉对外服务时面板仍然可用。默认本机回环。
+	AdminListen      string       `json:"admin_listen"`
 	QueueTimeoutSec  int          `json:"queue_timeout_sec"`  // 并发全满时最多排队多久
 	ProbeIntervalSec int          `json:"probe_interval_sec"` // 探活间隔
 	Log              LogConfig    `json:"log"`
@@ -106,6 +109,7 @@ type Config struct {
 // 常量约束，校验与前端提示共用。
 const (
 	DefaultListen        = "127.0.0.1:8080"
+	DefaultAdminListen   = "127.0.0.1:8081"
 	DefaultQueueTimeout  = 30
 	DefaultProbeInterval = 5
 	DefaultMaxBodyBytes  = 64 << 10
@@ -118,6 +122,7 @@ const (
 func Default() *Config {
 	return &Config{
 		Listen:           DefaultListen,
+		AdminListen:      DefaultAdminListen,
 		QueueTimeoutSec:  DefaultQueueTimeout,
 		ProbeIntervalSec: DefaultProbeInterval,
 		Upstreams:        []*Upstream{},
@@ -138,6 +143,9 @@ func Default() *Config {
 func ApplyDefaults(c *Config) {
 	if c.Listen == "" {
 		c.Listen = DefaultListen
+	}
+	if c.AdminListen == "" {
+		c.AdminListen = DefaultAdminListen
 	}
 	if c.QueueTimeoutSec <= 0 {
 		c.QueueTimeoutSec = DefaultQueueTimeout
@@ -167,6 +175,9 @@ func ApplyDefaults(c *Config) {
 // Validate 检查整份配置是否合法。
 func Validate(c *Config) error {
 	if err := validateListen(c.Listen); err != nil {
+		return err
+	}
+	if err := validateAddr("admin_listen", c.AdminListen); err != nil {
 		return err
 	}
 	if c.QueueTimeoutSec < 1 || c.QueueTimeoutSec > 3600 {
@@ -204,13 +215,18 @@ func Validate(c *Config) error {
 }
 
 func validateListen(v string) error {
+	return validateAddr("listen", v)
+}
+
+// validateAddr 校验 host:port 形式，两个监听字段共用。
+func validateAddr(field, v string) error {
 	_, port, err := net.SplitHostPort(strings.TrimSpace(v))
 	if err != nil {
-		return fmt.Errorf("listen 不是合法的 host:port: %q", v)
+		return fmt.Errorf("%s 不是合法的 host:port: %q", field, v)
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 {
-		return fmt.Errorf("listen 端口非法: %q", port)
+		return fmt.Errorf("%s 端口非法: %q", field, port)
 	}
 	return nil
 }

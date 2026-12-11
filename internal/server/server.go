@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -30,17 +29,15 @@ type Server struct {
 	commit  string
 	builtAt string
 	client  *http.Client
-	ls      *listen.Server
+	ls      *listen.Server // 对外服务监听，可停
+	als     *listen.Server // 管理面板监听，常驻
 	restart func()
 	stop    func()
 
 	restarting atomic.Bool // 防止重复触发重启
 
-	// 监听开关用：sw 是挂在监听器上的入口，full 是完整路由，
-	// pausedFlag 表示当前只剩回环上的控制页。
-	sw         *switchHandler
-	full       http.Handler
-	pausedFlag atomic.Bool
+	full  http.Handler // 对外端口的路由
+	admin http.Handler // 管理端口的路由
 }
 
 // SetBuild 注入提交号与构建时间，导出配置时写进文件头。
@@ -55,9 +52,12 @@ func (s *Server) SetRestart(fn func()) { s.restart = fn }
 // SetStop 注入停止动作；不注入时停止接口返回 501。
 func (s *Server) SetStop(fn func()) { s.stop = fn }
 
-// SetListen 注入监听管理器：状态页报的是它当前实际绑定的地址，
+// SetListen 注入对外服务的监听管理器：状态页报的是它当前实际绑定的地址，
 // 面板改地址时也直接在它上面切，不需要重启进程。
 func (s *Server) SetListen(ls *listen.Server) { s.ls = ls }
+
+// SetAdminListen 注入管理面板的监听管理器。它常驻，面板的开关碰不到它。
+func (s *Server) SetAdminListen(ls *listen.Server) { s.als = ls }
 
 // currentAddr 返回此刻真正在监听的地址；未监听时为空。
 func (s *Server) currentAddr() string {
@@ -88,23 +88,36 @@ func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string
 	}
 }
 
-// Handler 返回完整路由表。返回值是个可切换的入口：
-// 停止监听时它改指向控制页，恢复时再指回来，监听器本身不用重建。
+// Handler 返回对外服务的路由表：面板加 /v1，两个端口里只有它转发推理请求。
 func (s *Server) Handler() http.Handler {
-	mux := s.routes()
-	s.full = mux
-	s.sw = &switchHandler{}
-	s.sw.Set(mux)
-	return s.sw
+	if s.full == nil {
+		s.full = s.routes(true)
+	}
+	return s.full
 }
 
-func (s *Server) routes() http.Handler {
+// AdminHandler 返回管理面板的路由表：只有页面与 /api。
+// /v1 在这里明确回 404 —— 面板端口不转发推理，否则「停止对外服务」就成了换个端口继续用。
+func (s *Server) AdminHandler() http.Handler {
+	if s.admin == nil {
+		s.admin = s.routes(false)
+	}
+	return s.admin
+}
+
+func (s *Server) routes(withV1 bool) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /v1/models", s.handleModels)
-	mux.HandleFunc("GET /v1/models/{id}", s.handleModelDetail)
-	mux.HandleFunc("POST /v1/{path...}", s.handleProxy)
-	mux.HandleFunc("GET /v1/{path...}", s.handleProxy)
+	if withV1 {
+		mux.HandleFunc("GET /v1/models", s.handleModels)
+		mux.HandleFunc("GET /v1/models/{id}", s.handleModelDetail)
+		mux.HandleFunc("POST /v1/{path...}", s.handleProxy)
+		mux.HandleFunc("GET /v1/{path...}", s.handleProxy)
+	} else {
+		// 显式带方法，否则和下面 "GET /" 的模式冲突。
+		mux.HandleFunc("GET /v1/", s.handleV1OnAdmin)
+		mux.HandleFunc("POST /v1/", s.handleV1OnAdmin)
+	}
 
 	mux.HandleFunc("GET /api/status", s.handleStatus)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
@@ -449,12 +462,13 @@ func extractModel(body []byte) string {
 // statusView 是 /api/status 的完整载荷。
 type statusView struct {
 	router.Status
-	Log           journal.Stats `json:"log"`
-	ConfigPath    string        `json:"config_path"`
-	ConfigError   string        `json:"config_error"`
-	ConfigErrorAt time.Time     `json:"config_error_at"`
-	Listening     bool          `json:"listening"`
-	Paused        bool          `json:"paused"`
+	Log            journal.Stats `json:"log"`
+	ConfigPath     string        `json:"config_path"`
+	ConfigError    string        `json:"config_error"`
+	ConfigErrorAt  time.Time     `json:"config_error_at"`
+	Listening      bool          `json:"listening"`
+	AdminListen    string        `json:"admin_listen"`
+	AdminListening bool          `json:"admin_listening"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -465,17 +479,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Server) statusView() statusView {
 	msg, at := s.st.LastError()
 	st := s.rt.Snapshot(s.version)
-	if a := s.currentAddr(); a != "" && !s.pausedListening() {
+	// listen 只报对外服务：停掉之后这里就是空串，面板仍走 admin_listen。
+	if a := s.currentAddr(); a != "" {
 		st.Listen = a
+	} else {
+		st.Listen = ""
 	}
 	return statusView{
-		Status:        st,
-		Log:           s.jr.Stats(),
-		ConfigPath:    s.st.Path(),
-		ConfigError:   msg,
-		ConfigErrorAt: at,
-		Listening:     !s.pausedListening() && s.currentAddr() != "",
-		Paused:        s.pausedListening(),
+		Status:         st,
+		Log:            s.jr.Stats(),
+		ConfigPath:     s.st.Path(),
+		ConfigError:    msg,
+		ConfigErrorAt:  at,
+		Listening:      s.currentAddr() != "",
+		AdminListen:    s.adminAddr(),
+		AdminListening: s.adminAddr() != "",
 	}
 }
 
@@ -587,36 +605,30 @@ func (s *Server) handleListen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 开关：on=false 停止对外监听，只在 127.0.0.1 的同端口留控制页。
-	// 恢复走的是控制页自己的接口，这里只做停止。
+	// 开关：on=false 停掉对外服务，面板（admin_listen）不受影响；
+	// on=true 按配置里的 listen 重新打开。
 	if p.On != nil {
 		if *p.On {
-			if now := s.currentAddr(); now != "" && !s.pausedListening() {
-				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "listen": now, "listening": true})
+			now, err := s.ResumeService()
+			if err != nil {
+				writeErr(w, http.StatusConflict, "listen_failed", err.Error())
 				return
 			}
-			writeErr(w, http.StatusConflict, "listen_paused", "当前只在控制页上，请在控制页里开启监听")
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "listen": now, "listening": true})
 			return
 		}
-		ctrl := ""
-		if port := portOf(s.currentAddr()); port != "" {
-			ctrl = net.JoinHostPort("127.0.0.1", port)
-		}
-		// 同样先回包：停止监听会把这条连接一起收走。
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok": true, "listening": false, "pausing": true, "control": ctrl,
-		})
+		// 先回包再关：关掉的那条连接可能正是发起这次请求的连接。
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "listening": false, "admin_listen": s.adminAddr()})
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
 		go func() {
 			time.Sleep(150 * time.Millisecond)
-			got, err := s.PauseListening()
-			if err != nil {
-				log.Printf("[listen] 停止对外监听失败: %v", err)
+			if err := s.PauseService(); err != nil {
+				log.Printf("[listen] 关闭对外服务失败: %v", err)
 				return
 			}
-			log.Printf("[listen] 已停止对外监听，控制页 %s", got)
+			log.Printf("[listen] 对外服务已停止，面板仍在 %s", s.adminAddr())
 		}()
 		return
 	}
@@ -626,8 +638,24 @@ func (s *Server) handleListen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid_listen", "listen 不能为空，形如 127.0.0.1:8080")
 		return
 	}
+	if sameBind(addr, s.adminAddr()) {
+		writeErr(w, http.StatusBadRequest, "invalid_listen",
+			"对外服务不能与面板使用同一地址（"+s.adminAddr()+"），面板需要独立端口")
+		return
+	}
 
 	prev := s.ls.Addr()
+	if prev == "" {
+		// 对外服务已经停掉时改地址：只写配置，开关仍在关的状态。
+		cur := s.st.Snapshot()
+		cur.Listen = addr
+		if err := s.st.Replace(cur); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid_config", err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "listen": "", "saved": addr, "listening": false})
+		return
+	}
 	if err := s.ls.Swap(addr); err != nil {
 		writeErr(w, http.StatusConflict, "listen_failed", "无法监听 "+addr+"："+err.Error())
 		return
@@ -652,6 +680,7 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 	// 漏传 enabled / keep_days 会被当成 false / 0，等于把日志关掉、把清理关掉。
 	var p struct {
 		Listen           *string `json:"listen"`
+		AdminListen      *string `json:"admin_listen"`
 		QueueTimeoutSec  *int    `json:"queue_timeout_sec"`
 		ProbeIntervalSec *int    `json:"probe_interval_sec"`
 		Log              *struct {
@@ -679,6 +708,19 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cur.Listen = *p.Listen
+	}
+	if p.AdminListen != nil {
+		if strings.TrimSpace(*p.AdminListen) == "" {
+			writeErr(w, http.StatusBadRequest, "invalid_config", "admin_listen 不能为空")
+			return
+		}
+		cur.AdminListen = *p.AdminListen
+	}
+	// 两个监听不能是同一个地址：面板要在对外服务停掉之后还能打开。
+	if sameBind(cur.Listen, cur.AdminListen) {
+		writeErr(w, http.StatusBadRequest, "invalid_config",
+			"对外服务与面板不能使用同一个地址（"+cur.Listen+"），面板需要独立端口")
+		return
 	}
 	if p.QueueTimeoutSec != nil {
 		if *p.QueueTimeoutSec < 1 {
@@ -721,18 +763,35 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 
 	// 监听地址要即时生效：先在新地址上起监听，绑不上就当场报错，
 	// 配置与旧监听都不动，免得落盘之后重启起不来。
+	// 对外服务已经停掉时只改配置，不顺手把它打开。
 	prevAddr := s.currentAddr()
-	if cur.Listen != prevAddr {
+	listenChanged := cur.Listen != prevAddr
+	if listenChanged && prevAddr != "" {
 		if err := s.swapListen(cur.Listen); err != nil {
 			writeErr(w, http.StatusConflict, "listen_failed", "无法监听 "+cur.Listen+"："+err.Error())
 			return
 		}
 	}
 
+	prevAdmin := s.adminAddr()
+	adminChanged := cur.AdminListen != prevAdmin
+	if adminChanged {
+		if err := s.swapAdmin(cur.AdminListen); err != nil {
+			if listenChanged && prevAddr != "" && s.currentAddr() != prevAddr {
+				_ = s.swapListen(prevAddr)
+			}
+			writeErr(w, http.StatusConflict, "admin_listen_failed", "无法监听 "+cur.AdminListen+"："+err.Error())
+			return
+		}
+	}
+
 	if err := s.st.Replace(cur); err != nil {
 		// 配置没落盘，监听也别留在新地址上。
-		if prevAddr != "" && prevAddr != s.currentAddr() {
+		if listenChanged && prevAddr != "" && prevAddr != s.currentAddr() {
 			_ = s.swapListen(prevAddr)
+		}
+		if adminChanged && prevAdmin != "" && s.adminAddr() != prevAdmin {
+			_ = s.swapAdmin(prevAdmin)
 		}
 		writeErr(w, http.StatusBadRequest, "invalid_config", err.Error())
 		return
@@ -743,6 +802,7 @@ func (s *Server) handlePostConfig(w http.ResponseWriter, r *http.Request) {
 		"ok":               true,
 		"config":           next,
 		"listen":           s.currentAddr(),
+		"admin_listen":     s.adminAddr(),
 		"restart_required": false,
 	})
 }
@@ -914,6 +974,7 @@ type exportMeta struct {
 	ExportedAt   string `json:"exported_at"`
 	ConfigSchema int    `json:"config_schema"`
 	Listen       string `json:"listen,omitempty"`
+	AdminListen  string `json:"admin_listen,omitempty"`
 }
 
 // exportDoc 是导出文件的整体结构：_export 是自述信息，config 是原样配置。
@@ -937,7 +998,8 @@ func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
 			BuiltAt:      s.builtAt,
 			ExportedAt:   now.UTC().Format(time.RFC3339),
 			ConfigSchema: ConfigSchema,
-			Listen:       s.currentAddr(),
+			Listen:       s.currentAddr(), // 停着的时候为空，配置里的值在 config.listen
+			AdminListen:  s.adminAddr(),
 		},
 		Config: cfg,
 	}
@@ -1022,12 +1084,24 @@ func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	// 文件里若带了另一个监听地址，能当场切就切；端口被占之类才退回重启。
-	needRestart := s.swapListen(saved.Listen) != nil
+	// 对外服务停着的时候只写配置，不顺手把它打开。
+	needRestart := false
+	if s.currentAddr() != "" {
+		needRestart = s.swapListen(saved.Listen) != nil
+	} else if s.adminAddr() == "" {
+		needRestart = true
+	}
+	if s.adminAddr() != "" && sameBind(saved.AdminListen, saved.Listen) {
+		needRestart = true
+	} else if err := s.swapAdmin(saved.AdminListen); err != nil {
+		needRestart = true
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":           true,
 		"upstreams":    len(saved.Upstreams),
 		"listen":       s.currentAddr(),
+		"admin_listen": s.adminAddr(),
 		"need_restart": needRestart,
 	})
 }
@@ -1039,6 +1113,15 @@ func (s *Server) swapListen(addr string) error {
 		return nil
 	}
 	return s.ls.Swap(addr)
+}
+
+// swapAdmin 切管理面板的监听地址。面板常驻，这个动作不经过开关。
+func (s *Server) swapAdmin(addr string) error {
+	addr = strings.TrimSpace(addr)
+	if s.als == nil || addr == "" {
+		return nil
+	}
+	return s.als.Swap(addr)
 }
 
 // fileSafe 把版本号里可能出现的非文件名安全字符去掉，避免跨平台写不出文件。

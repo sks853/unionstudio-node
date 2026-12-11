@@ -17,9 +17,11 @@
 ## 快速自检
 
 ```powershell
-curl http://127.0.0.1:8080/api/status
+curl http://127.0.0.1:8081/api/status
 curl http://127.0.0.1:8080/v1/models
 ```
+
+两个地址分工不同：`8081` 是控制台（管理接口与页面，常驻），`8080` 是对外服务（`/v1` 与页面，可开关）。下文示例沿用这一对地址，实际以配置文件里的 `admin_listen`、`listen` 为准。
 
 ## 管理接口
 
@@ -36,7 +38,7 @@ curl http://127.0.0.1:8080/v1/models
 | `DELETE /api/upstreams/{id}` | 删除上游，同时清理运行态与并发池 |
 | `POST /api/upstreams/{id}/probe` | 立即探活一次 |
 | `POST /api/probe-models` | 按地址与密钥预览模型列表，不落配置 |
-| `POST /api/listen` | 切换监听地址，或停止 / 恢复对外监听 |
+| `POST /api/listen` | 换对外服务地址，或关掉 / 打开对外服务 |
 | `POST /api/restart` | 先应答再重启 |
 | `POST /api/stop` | 先应答再停止进程 |
 
@@ -44,7 +46,7 @@ curl http://127.0.0.1:8080/v1/models
 
 ```json
 {
-  "version": "0.7.5",
+  "version": "0.7.6",
   "listen": "127.0.0.1:8080",
   "uptime_sec": 128,
   "requests_total": 0,
@@ -60,7 +62,8 @@ curl http://127.0.0.1:8080/v1/models
   "config_error": "",
   "config_error_at": "0001-01-01T00:00:00Z",
   "listening": true,
-  "paused": false
+  "admin_listen": "127.0.0.1:8081",
+  "admin_listening": true
 }
 ```
 
@@ -71,7 +74,8 @@ curl http://127.0.0.1:8080/v1/models
 - `models[].routes` 是这个模型在每台上游上的并发额度与在飞数。
 - `inflight` 只含进行中的请求，`recent` 只含已完成的，两者都不进磁盘。
 - `config_error` 非空表示上次读文件时校验失败、配置已回滚，内容就是拒绝原因。
-- `listening` 表示此刻是否有对外监听；`paused` 表示已按开关停下、只剩回环上的控制页。两者都只反映运行态，不进配置文件。
+- `listen` 与 `listening` 说的是对外服务：关掉开关后 `listen` 是空串、`listening` 为 `false`。
+- `admin_listen` 与 `admin_listening` 说的是控制台，常驻，不受开关影响。这四项都只反映运行态，不进配置文件。
 
 ### `GET /api/events`
 
@@ -91,59 +95,73 @@ curl http://127.0.0.1:8080/v1/models
 { "listen": "127.0.0.1:8081", "queue_timeout_sec": 60 }
 ```
 
-支持 `listen`、`queue_timeout_sec`、`probe_interval_sec`、`log.*`、`recent.*`。`listen` 是热生效的：请求里带了新地址就先切监听，切成功才落盘，失败返回 409 `listen_failed`，配置保持原样。响应里的 `listen` 是切完之后实际绑定的地址，`restart_required` 恒为 `false`。
+支持 `listen`、`admin_listen`、`queue_timeout_sec`、`probe_interval_sec`、`log.*`、`recent.*`。
+
+`listen` 与 `admin_listen` 都是热生效的：请求里带了新地址就先切监听，切成功才落盘，失败返回 409（`listen_failed` / `admin_listen_failed`），配置与旧监听保持原样。两者不能是同一个地址，同址直接返回 400 `invalid_config`。响应里的 `listen`、`admin_listen` 是切完之后实际绑定的地址，`restart_required` 恒为 `false`。
+
+对外服务已经关掉时改 `listen` 只写配置、不会顺手把它打开；改 `admin_listen` 则会立刻换面板端口，调用方要改用新地址。
+
+```json
+{ "ok": true, "listen": "127.0.0.1:8080", "admin_listen": "127.0.0.1:8081", "restart_required": false }
+```
 
 显式传空字符串或 0 会被拒绝，而不是悄悄换成默认值。
 
 ### `POST /api/listen`
 
-三件事共用这个入口：换监听地址、停止对外监听、恢复对外监听。进程在任何一种情况下都不退出。
+三件事共用这个入口：换地址、关掉对外服务、重新打开对外服务。三者都不影响控制台，进程也不退出。
 
 **换地址**
 
 ```json
-{ "listen": "127.0.0.1:8081" }
+{ "listen": "127.0.0.1:8090" }
 ```
 
 ```json
-{ "ok": true, "listen": "127.0.0.1:8081", "previous": "127.0.0.1:8080" }
+{ "ok": true, "listen": "127.0.0.1:8090", "previous": "127.0.0.1:8080" }
 ```
 
-顺序是先在新地址上起监听、成功后再写配置文件。新地址绑不上（端口被占、地址不可用）时返回 409 `listen_failed`，旧监听与配置文件都不动。`listen` 为空返回 400 `invalid_listen`。切到新地址后原来的页面地址就失效了，要用新地址访问。
+顺序是先在新地址上起监听、成功后再写配置文件。新地址绑不上（端口被占、地址不可用）时返回 409 `listen_failed`，旧监听与配置都不动。`listen` 为空返回 400 `invalid_listen`；和控制台地址相同则直接 400 `invalid_listen`，因为两个监听必须分开。切到新地址后旧地址上的页面就失效了，要用新地址访问。
 
-**停止对外监听**
+对外服务处于关闭状态时发这个请求，只会把地址写进配置（应答 `{ "ok": true, "listen": "", "saved": "127.0.0.1:8090", "listening": false }`），开关仍然是关的，下次打开时用这个新地址。
+
+**关闭对外服务**
 
 ```json
 { "on": false }
 ```
 
 ```json
-{ "ok": true, "listening": false, "pausing": true, "control": "127.0.0.1:8080" }
+{ "ok": true, "listening": false, "admin_listen": "127.0.0.1:8081" }
 ```
 
-停止后原来的地址不再对外服务，同一端口上只在回环地址留一个控制页，用来说明当前状态并提供重新开启的按钮。配置文件不动，所以重启进程会照配置恢复监听。应答先返回、切换随后完成，调用方拿到 `control` 就该去那个地址看。
+只关对外服务那一条监听，控制台照常在线，页面不会跳走。配置不动，所以重启进程会按配置恢复。应答先返回、关闭随后完成（约 150 毫秒后），所以刚拿到应答时原地址可能还在收尾。
 
-**恢复对外监听**
+**重新打开**
 
 ```json
 { "on": true }
 ```
 
-只能在控制页上调：控制页的 `POST /api/listen` 带 `{ "on": true }` 时按配置文件里的 `listen` 恢复，应答 `{ "ok": true, "resuming": true }`，随后页面跳到恢复后的地址。已经处于监听状态时再发 `{ "on": true }` 只会回一行当前地址，不产生任何动作。
+```json
+{ "ok": true, "listen": "127.0.0.1:8080", "listening": true }
+```
+
+按配置文件里的 `listen` 重新监听；如果那个地址恰好和控制台撞了，会顺延一个端口，避免把控制台顶掉。本来就在监听时再发一次只回当前地址，不产生动作。起不来返回 409 `listen_failed`。
 
 ### `GET /api/config/export`
 
-返回附件下载，文件名形如 `unionstudio-0.7.5-config-20261211-152030.json`。内容见[配置说明](configuration.md#导入导出)。`_export.listen` 是导出那一刻实际在用的监听地址。
+返回附件下载，文件名形如 `unionstudio-0.7.6-config-20261211-152030.json`。内容见[配置说明](configuration.md#导入导出)。`_export.listen` 与 `_export.admin_listen` 是导出那一刻实际在用的两个地址。
 
 ### `POST /api/config/import`
 
 请求体是导出文件的原始内容（带 `_export` 信封），或一份裸配置。
 
 ```json
-{ "ok": true, "upstreams": 0, "listen": "127.0.0.1:8080", "need_restart": false }
+{ "ok": true, "upstreams": 0, "listen": "127.0.0.1:8080", "admin_listen": "127.0.0.1:8081", "need_restart": false }
 ```
 
-导入的 `listen` 与当前不同时会顺带切过去；`need_restart` 只在这次切换失败时为 `true`，此时进程仍留在原地址。
+导入的 `listen` 与当前不同时会顺带切过去；`admin_listen` 不同则换控制台端口。`need_restart` 只在这类切换失败时为 `true`，此时进程仍留在原地址。对外服务本来就关着时，导入只写地址、不把它打开。
 
 失败情形：
 
@@ -241,15 +259,26 @@ curl http://127.0.0.1:8080/v1/models
 
 网关不校验客户端的 API Key。
 
+### 控制台端口上的 `/v1`
+
+控制台只提供页面与 `/api`，不转发推理请求。往控制台地址发 `/v1/*` 会得到：
+
+| 状态码 | `type` | 情形 |
+| --- | --- | --- |
+| 404 | `v1_not_here` | 对外服务在跑，`message` 里给出应当调用的地址 |
+| 503 | `service_stopped` | 对外服务已关，面板仍然可用 |
+
+这样做是为了让"关掉"真的是关掉：只有控制台那条监听还活着，`/v1` 请求打不进来。
+
 ## 错误码
 
 | 状态码 | 场景 |
 | --- | --- |
-| 400 | 配置非法，响应里指出具体字段 |
-| 404 | 模型或上游不存在 |
-| 409 | 重启已经在进行中，或新监听地址绑不上（`listen_failed`），或已在停止态却要求开启（`listen_paused`） |
+| 400 | 配置非法，响应里指出具体字段；对外服务与控制台同址也走这里 |
+| 404 | 模型或上游不存在；控制台端口上的 `/v1`（`v1_not_here`） |
+| 409 | 重启已经在进行中，或新监听地址绑不上（`listen_failed` / `admin_listen_failed`） |
 | 413 | 请求体超过 128 MiB |
 | 429 | 并发排队超时，`type` 为 `concurrency_exhausted` |
 | 501 | 当前进程没注入重启/停止/监听控制 |
 | 502 | 上游不可用或探活失败 |
-| 503 | 已停止对外监听（`listen_paused`），此时除控制页外一律拒绝 |
+| 503 | 控制台端口上的 `/v1` 且对外服务已关（`service_stopped`） |

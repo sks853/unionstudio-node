@@ -124,6 +124,8 @@
   .lisbar .dot{width:8px;height:8px;border-radius:50%;background:var(--dim2);flex:none;transition:.18s}
   .lisbar.on .dot{background:var(--ok);box-shadow:0 0 0 3px rgba(61,220,132,.16)}
   .lisbar .lisk{font-size:12px;color:var(--dim);white-space:nowrap}
+  .lisbar .lisgroup{display:flex;align-items:center;gap:7px;min-width:0}
+  .lisbar .lisdiv{width:1px;height:15px;background:var(--line);flex:none}
   .lisbar .lisv{font-family:var(--mono);font-size:12.5px;color:var(--txt);white-space:nowrap}
   .lisbar .lisv.off{color:var(--warn)}
   .lisbar .lissub{font-size:11.5px;color:var(--dim2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -399,14 +401,21 @@
   <div class="page" id="page-dash">
   <div class="lisbar" id="lisBar">
     <span class="dot"></span>
-    <span class="lisk" data-i18n="监听">监听</span>
-    <span class="lisv" id="lisAddr">-</span>
-    <span class="lissub" id="lisSub"></span>
+    <span class="lisgroup">
+      <span class="lisk" data-i18n="控制台">控制台</span>
+      <span class="lisv" id="lisAdmin">-</span>
+    </span>
+    <span class="lisdiv"></span>
+    <span class="lisgroup">
+      <span class="lisk" data-i18n="对外服务">对外服务</span>
+      <span class="lisv" id="lisAddr">-</span>
+      <span class="lissub" id="lisSub"></span>
+    </span>
     <span class="spacer"></span>
     <label class="sw" id="swMainWrap">
       <input type="checkbox" id="swMain" onchange="toggleListen(this.checked)">
       <span class="track"><i></i></span>
-      <span class="swtxt" id="swMainTxt" data-i18n="对外服务">对外服务</span>
+      <span class="swtxt" id="swMainTxt" data-i18n="外部访问">外部访问</span>
     </label>
   </div>
   <div class="kpis">
@@ -493,7 +502,22 @@
       </section>
 
       <section>
-        <h2><span class="title" data-i18n="监听">监听</span><span class="spacer mono" id="listenNow">-</span></h2>
+        <h2><span class="title" data-i18n="控制台">控制台</span><span class="spacer mono" id="adminNow">-</span></h2>
+        <div class="formv">
+          <div class="grid2">
+            <div><label data-i18n="地址">地址</label><input id="c_ahost" placeholder="127.0.0.1" /></div>
+            <div><label data-i18n="端口">端口</label><input id="c_aport" type="number" min="1" max="65535" onkeydown="if(event.key==='Enter')saveAdmin()" /></div>
+          </div>
+          <div class="btnrow">
+            <button data-i18n="应用控制台地址" onclick="saveAdmin()">应用控制台地址</button>
+          </div>
+        </div>
+        <div class="stat" id="adminHint"></div>
+        <div class="hint" data-i18n="控制台就是这个面板，常驻监听，不受对外服务开关影响；两者不能是同一个端口。默认只对本机开放。">控制台就是这个面板，常驻监听，不受对外服务开关影响；两者不能是同一个端口。默认只对本机开放。</div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="对外服务">对外服务</span><span class="spacer mono" id="listenNow">-</span></h2>
         <div class="formv">
           <div class="lisrow">
             <label class="sw" id="swSetWrap">
@@ -513,7 +537,7 @@
           </div>
         </div>
         <div class="stat" id="listenHint"></div>
-        <div class="hint" data-i18n="关掉开关即停止对外服务，进程不退出：此时只有本机能用同一端口的控制页重新打开。改地址立刻在新地址上生效，原地址会留到在飞请求结束；端口被占用时不会切换，配置也不动。">关掉开关即停止对外服务，进程不退出：此时只有本机能用同一端口的控制页重新打开。改地址立刻在新地址上生效，原地址会留到在飞请求结束；端口被占用时不会切换，配置也不动。</div>
+        <div class="hint" data-i18n="关掉开关只停对外服务，面板照旧能用，随时可以再打开。改地址立刻在新地址上生效，原地址会留到在飞请求结束；端口被占用时不会切换，配置也不动。">关掉开关只停对外服务，面板照旧能用，随时可以再打开。改地址立刻在新地址上生效，原地址会留到在飞请求结束；端口被占用时不会切换，配置也不动。</div>
       </section>
 
       <section>
@@ -747,6 +771,14 @@ const EN = {
   "正在监听 {a}": "Listening on {a}",
   "已停止对外监听，控制页在 {a}": "Public listening stopped; control page at {a}",
   "操作失败": "Request failed",
+  "控制台": "Console",
+  "外部访问": "External access",
+  "面板不受影响，随时可以再打开": "The console stays available and can turn it back on anytime",
+  "对外服务已停止，面板仍在 {a}": "External service stopped; console still at {a}",
+  "控制台现在在 {a}": "Console is now at {a}",
+  "控制台已切到 {a}，请改用该地址打开面板": "Console moved to {a}; reopen the panel there",
+  "应用控制台地址": "Apply console address",
+  "已保存 {a}，对外服务当前是停止状态": "Saved {a}; external service is currently stopped",
   "连接中断": "Disconnected",
   "正在重启…": "Restarting…",
   "重启后未能连上": "Could not reconnect after restart",
@@ -929,6 +961,14 @@ const RU = {
   "正在监听 {a}": "Прослушивание {a}",
   "已停止对外监听，控制页在 {a}": "Внешнее прослушивание остановлено, страница управления: {a}",
   "操作失败": "Не удалось выполнить",
+  "控制台": "Консоль",
+  "外部访问": "Внешний доступ",
+  "面板不受影响，随时可以再打开": "Панель продолжает работать, включить можно в любой момент",
+  "对外服务已停止，面板仍在 {a}": "Внешний сервис остановлен, панель по-прежнему на {a}",
+  "控制台现在在 {a}": "Консоль теперь на {a}",
+  "控制台已切到 {a}，请改用该地址打开面板": "Консоль переехала на {a}, откройте панель по этому адресу",
+  "应用控制台地址": "Применить адрес консоли",
+  "已保存 {a}，对外服务当前是停止状态": "Сохранено {a}; внешний сервис сейчас остановлен",
   "连接中断": "Соединение потеряно",
   "正在重启…": "Перезапуск…",
   "重启后未能连上": "Не удалось подключиться после перезапуска",
@@ -1109,6 +1149,14 @@ const FR = {
   "正在监听 {a}": "Écoute sur {a}",
   "已停止对外监听，控制页在 {a}": "Écoute publique arrêtée ; page de contrôle : {a}",
   "操作失败": "Échec de l'opération",
+  "控制台": "Console",
+  "外部访问": "Accès externe",
+  "面板不受影响，随时可以再打开": "Le panneau reste disponible, réactivable à tout moment",
+  "对外服务已停止，面板仍在 {a}": "Service externe arrêté ; le panneau reste sur {a}",
+  "控制台现在在 {a}": "La console est maintenant sur {a}",
+  "控制台已切到 {a}，请改用该地址打开面板": "Console déplacée vers {a} ; rouvrez le panneau à cette adresse",
+  "应用控制台地址": "Appliquer l'adresse de la console",
+  "已保存 {a}，对外服务当前是停止状态": "{a} enregistré ; le service externe est arrêté",
   "连接中断": "Déconnecté",
   "正在重启…": "Redémarrage…",
   "重启后未能连上": "Connexion impossible après le redémarrage",
@@ -1289,6 +1337,14 @@ const DE = {
   "正在监听 {a}": "Lauscht auf {a}",
   "已停止对外监听，控制页在 {a}": "Öffentliche Erreichbarkeit gestoppt; Steuerseite: {a}",
   "操作失败": "Vorgang fehlgeschlagen",
+  "控制台": "Konsole",
+  "外部访问": "Externer Zugriff",
+  "面板不受影响，随时可以再打开": "Die Konsole bleibt erreichbar und kann es jederzeit wieder einschalten",
+  "对外服务已停止，面板仍在 {a}": "Externer Dienst gestoppt; Konsole weiterhin unter {a}",
+  "控制台现在在 {a}": "Konsole läuft jetzt auf {a}",
+  "控制台已切到 {a}，请改用该地址打开面板": "Konsole auf {a} umgezogen; Panel dort öffnen",
+  "应用控制台地址": "Konsolenadresse übernehmen",
+  "已保存 {a}，对外服务当前是停止状态": "{a} gespeichert; externer Dienst ist derzeit gestoppt",
   "连接中断": "Verbindung getrennt",
   "正在重启…": "Neustart…",
   "重启后未能连上": "Nach dem Neustart keine Verbindung",
@@ -1469,6 +1525,14 @@ const JA = {
   "正在监听 {a}": "{a} で待ち受け中",
   "已停止对外监听，控制页在 {a}": "外部待ち受けを停止しました。制御ページ: {a}",
   "操作失败": "操作に失敗しました",
+  "控制台": "コンソール",
+  "外部访问": "外部アクセス",
+  "面板不受影响，随时可以再打开": "パネルはそのまま使え、いつでも再開できます",
+  "对外服务已停止，面板仍在 {a}": "外部サービスを停止しました。パネルは {a} のままです",
+  "控制台现在在 {a}": "コンソールは {a} に移動しました",
+  "控制台已切到 {a}，请改用该地址打开面板": "コンソールを {a} に移しました。そのアドレスで開き直してください",
+  "应用控制台地址": "コンソールのアドレスを適用",
+  "已保存 {a}，对外服务当前是停止状态": "{a} を保存しました。外部サービスは停止中です",
   "连接中断": "接続が切れました",
   "正在重启…": "再起動中…",
   "重启后未能连上": "再起動後に接続できません",
@@ -1649,6 +1713,14 @@ const KO = {
   "正在监听 {a}": "{a}에서 수신 중",
   "已停止对外监听，控制页在 {a}": "외부 수신을 중지했습니다. 제어 페이지: {a}",
   "操作失败": "작업 실패",
+  "控制台": "콘솔",
+  "外部访问": "외부 접근",
+  "面板不受影响，随时可以再打开": "패널은 그대로 사용할 수 있고 언제든 다시 켤 수 있습니다",
+  "对外服务已停止，面板仍在 {a}": "외부 서비스를 중지했습니다. 패널은 {a}에 있습니다",
+  "控制台现在在 {a}": "콘솔이 {a}로 이동했습니다",
+  "控制台已切到 {a}，请改用该地址打开面板": "콘솔이 {a}로 이동했습니다. 해당 주소로 패널을 여세요",
+  "应用控制台地址": "콘솔 주소 적용",
+  "已保存 {a}，对外服务当前是停止状态": "{a} 저장됨. 외부 서비스는 현재 중지 상태입니다",
   "连接中断": "연결 끊김",
   "正在重启…": "다시 시작 중…",
   "重启后未能连上": "다시 시작 후 연결 실패",
@@ -1836,7 +1908,8 @@ function setConn(kind, text) {
 // 监听开关在途时先按用户的意图显示，免得轮询把勾选状态刷回去
 let listenBusyUntil = 0;
 
-function syncListenUI(on, addr) {
+// on / addr 是「外部访问」的，adm 是常驻的控制台地址。
+function syncListenUI(on, addr, adm) {
   const busy = Date.now() < listenBusyUntil;
   ['swMain', 'swSide', 'swSet'].forEach(function (id) {
     const el = $(id);
@@ -1846,6 +1919,7 @@ function syncListenUI(on, addr) {
     if (wrap) wrap.classList.toggle('busy', busy);
   });
   if ($('lisBar')) $('lisBar').classList.toggle('on', on);
+  if ($('lisAdmin')) $('lisAdmin').textContent = adm || '-';
   if ($('lisAddr')) {
     $('lisAddr').textContent = on ? addr : t('已停止');
     $('lisAddr').classList.toggle('off', !on);
@@ -1853,20 +1927,22 @@ function syncListenUI(on, addr) {
   if ($('lisSub')) {
     $('lisSub').textContent = on
       ? t('OpenAI 兼容端点在 {a}', {a: addr})
-      : t('只有本机能用同一端口打开控制页');
+      : t('面板不受影响，随时可以再打开');
   }
   if ($('lisState')) {
     $('lisState').textContent = on ? t('正在监听 {a}', {a: addr}) : t('已停止');
     $('lisState').className = 'lisstate ' + (on ? 'on' : 'off');
   }
-  if ($('swMainTxt')) $('swMainTxt').textContent = on ? t('对外服务') : t('已停止');
+  if ($('adminNow')) $('adminNow').textContent = adm || '-';
+  if ($('swMainTxt')) $('swMainTxt').textContent = on ? t('外部访问') : t('已停止');
   if ($('swSideTxt')) $('swSideTxt').textContent = on ? t('监听') : t('已停止');
 }
 
-// 停止监听后这个页面必然失联：同端口上只剩本机控制页，直接跳过去。
+// 开关只影响对外服务；面板是另一条监听，关了也照常刷。
+// 例外是从对外端口打开的面板：那条连接会断，转去控制台地址继续用。
 async function toggleListen(on) {
   listenBusyUntil = Date.now() + 2600;
-  syncListenUI(on, (lastStatus && lastStatus.listen) || '');
+  syncListenUI(on, (lastStatus && lastStatus.listen) || '', (lastStatus && lastStatus.admin_listen) || '');
   const r = await fetch('/api/listen', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: !!on})
   });
@@ -1877,14 +1953,15 @@ async function toggleListen(on) {
     poll();
     return false;
   }
-  if (!on) {
-    const ctrl = j.control || location.host;
-    if ($('listenHint')) $('listenHint').textContent = t('已停止对外监听，控制页在 {a}', {a: ctrl});
-    setTimeout(function () { location.href = 'http://' + ctrl; }, 900);
-    return true;
-  }
   listenBusyUntil = 0;
-  poll();
+  if (!on) {
+    const adm = j.admin_listen || '';
+    if ($('listenHint')) $('listenHint').textContent = t('对外服务已停止，面板仍在 {a}', {a: adm || location.host});
+    // 从对外端口打开的页面马上会断，转到控制台地址。
+    if (adm && location.host !== adm) setTimeout(function () { location.href = 'http://' + adm; }, 700);
+  } else {
+    setTimeout(poll, 300);
+  }
   return true;
 }
 
@@ -1900,12 +1977,13 @@ function render(st) {
   $('uptime').textContent = fmtDur(st.uptime_sec);
   const onAir = st.listening !== false;
   const addr = st.listen || '';
+  const adm = st.admin_listen || '';
   $('listen').textContent = onAir ? addr : t('已停止');
   if ($('listenNow')) $('listenNow').textContent = onAir ? addr : t('已停止');
   $('total').textContent = st.requests_total;
   if ($('verSide')) $('verSide').textContent = 'v' + st.version;
   if ($('listenSide')) $('listenSide').textContent = onAir ? addr : t('已停止');
-  syncListenUI(onAir, addr);
+  syncListenUI(onAir, addr, adm);
 
   const lg = st.log || {};
   const logOn = !!lg.enabled;
@@ -2098,6 +2176,10 @@ async function loadCfg() {
     const colon = lv.lastIndexOf(':');
     $('c_host').value = colon > 0 ? lv.slice(0, colon) : lv;
     $('c_port').value = colon > 0 ? lv.slice(colon + 1) : '8080';
+    const av = String(c.admin_listen || '127.0.0.1:8080');
+    const ac = av.lastIndexOf(':');
+    if ($('c_ahost')) $('c_ahost').value = ac > 0 ? av.slice(0, ac) : av;
+    if ($('c_aport')) $('c_aport').value = ac > 0 ? av.slice(ac + 1) : '8081';
     $('c_queue').value = c.queue_timeout_sec ?? 30;
     $('c_probe').value = c.probe_interval_sec ?? 5;
     $('c_log').value = c.log?.enabled ? '1' : '0';
@@ -2151,6 +2233,25 @@ function resetListen() {
   applyListen('127.0.0.1:8080');
 }
 
+// 控制台地址走普通配置接口：切成功才落盘，失败原样不动。
+async function saveAdmin() {
+  const host = $('c_ahost').value.trim() || '127.0.0.1';
+  const port = parseInt($('c_aport').value || '8080', 10);
+  if (!(port > 0 && port < 65536)) { alert(t('端口需在 1..65535 之间')); return false; }
+  const addr = host + ':' + port;
+  const r = await fetch('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({admin_listen: addr})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    if ($('adminHint')) $('adminHint').textContent = j.error?.message || t('保存失败');
+    return false;
+  }
+  const now = j.admin_listen || addr;
+  if ($('adminHint')) $('adminHint').textContent = t('控制台现在在 {a}', {a: now});
+  if (now !== location.host) alert(t('控制台已切到 {a}，请改用该地址打开面板', {a: now}));
+  poll();
+  return true;
+}
+
 // 切监听是独立动作：后端先在新地址上起来，成了才写配置，失败则原样不动。
 async function applyListen(addr) {
   const hint = $('listenHint');
@@ -2160,7 +2261,14 @@ async function applyListen(addr) {
     if (hint) hint.textContent = j.error?.message || t('切换监听失败');
     return false;
   }
-  const now = j.listen || addr;
+  const now = j.listen || '';
+  if (!now) {
+    // 对外服务正停着：这次只把地址存下来，不顺手打开。
+    if (hint) hint.textContent = t('已保存 {a}，对外服务当前是停止状态', {a: j.saved || addr});
+    loadCfg();
+    poll();
+    return true;
+  }
   if (hint) hint.textContent = t('现在监听：{a}', {a: now});
   loadCfg();
   poll();

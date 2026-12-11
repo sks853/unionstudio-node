@@ -101,9 +101,22 @@ func main() {
 	app := server.New(st, rt, jr, version)
 	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
 
-	// 监听在运行中可切换：先在目标地址上起新监听，成功后才关旧的。
-	ls := netlisten.New(app.Handler())
-	app.SetListen(ls) // 面板改地址、状态页显示实际地址都走这里
+	// 两个监听各管一摊：面板常驻，对外服务可停。
+	svc := netlisten.New(app.Handler())
+	admin := netlisten.New(app.AdminHandler())
+	app.SetListen(svc) // 面板改地址、状态页显示实际地址都走这里
+	app.SetAdminListen(admin)
+
+	adminAddr := strings.TrimSpace(cfg.AdminListen)
+	if adminAddr == "" {
+		adminAddr = store.DefaultAdminListen
+	}
+	// 两个端口撞车时把面板顺延一位，保证停止对外服务后面板仍有入口。
+	if netlisten.SameAddr(adminAddr, addr) {
+		shifted := netlisten.ShiftPort(adminAddr, 1)
+		log.Printf("[listen] 面板地址与对外地址相同（%s），面板改用 %s", adminAddr, shifted)
+		adminAddr = shifted
+	}
 
 	// 面板里的「停止」：走与 Ctrl+C 相同的退出路径，连接排空后进程才结束。
 	app.SetStop(func() {
@@ -116,37 +129,51 @@ func main() {
 		log.Printf("[restart] 收到重启请求，启动看护进程后退出")
 		jr.Close()
 		// 看护进程要等的是当前实际监听的端口，不是配置里那个（可能已被页面改过）。
-		if err := relaunch.Spawn(ls.Addr(), restartDelay, os.Args[1:]); err != nil {
+		// 面板一定在，用它；对外服务可能已被关掉。
+		if err := relaunch.Spawn(admin.Addr(), restartDelay, os.Args[1:]); err != nil {
 			log.Printf("[restart] 看护进程启动失败，放弃重启: %v", err)
 			return
 		}
 		os.Exit(0)
 	})
 
-	if err := ls.Start(addr); err != nil {
+	if err := svc.Start(addr); err != nil {
 		log.Fatalf("监听 %s 失败: %v", addr, err)
 	}
+	if err := admin.Start(adminAddr); err != nil {
+		_ = svc.Stop()
+		log.Fatalf("面板监听 %s 失败: %v（可在配置里改 admin_listen）", adminAddr, err)
+	}
 
-	// 手改配置文件里的 listen 同样算数：变了就在运行中切过去，
+	// 手改配置文件里的 listen / admin_listen 同样算数：变了就在运行中切过去，
 	// 切不动（端口被占）只记一行日志，进程继续在原地址服务。
 	st.OnChange(func(c *store.Config, cause error) {
-		if cause != nil || c == nil || strings.TrimSpace(c.Listen) == "" {
+		if cause != nil || c == nil {
 			return
 		}
-		if err := ls.Swap(c.Listen); err != nil {
-			log.Printf("[listen] 配置里的 %s 未能生效: %v", c.Listen, err)
+		if v := strings.TrimSpace(c.Listen); v != "" && v != svc.Addr() {
+			if err := svc.Swap(v); err != nil {
+				log.Printf("[listen] 配置里的 %s 未能生效: %v", v, err)
+			}
+		}
+		if v := strings.TrimSpace(c.AdminListen); v != "" && v != admin.Addr() {
+			if err := admin.Swap(v); err != nil {
+				log.Printf("[listen] 配置里的 admin_listen %s 未能生效: %v", v, err)
+			}
 		}
 	})
 
 	go func() {
 		<-ctx.Done()
-		_ = ls.Stop()
+		_ = svc.Stop()
+		_ = admin.Stop()
 	}()
 
-	log.Printf("UnionStudio %s 启动，监听 %s，配置 %s，日志 %v", version, ls.Addr(), *configPath, cfg.Log.Enabled)
-	if !isLoopbackAddr(ls.Addr()) {
-		log.Printf("注意：监听在 %s 不是本机回环地址，而管理接口（改配置、重启、上游密钥）没有鉴权，"+
-			"只应在可信网络里这样部署", ls.Addr())
+	log.Printf("UnionStudio %s 启动，面板 %s，对外服务 %s，配置 %s，日志 %v",
+		version, admin.Addr(), svc.Addr(), *configPath, cfg.Log.Enabled)
+	if !isLoopbackAddr(admin.Addr()) {
+		log.Printf("注意：面板监听在 %s 不是本机回环地址，而管理接口（改配置、重启、上游密钥）没有鉴权，"+
+			"只应在可信网络里这样部署", admin.Addr())
 	}
 
 	<-ctx.Done()
