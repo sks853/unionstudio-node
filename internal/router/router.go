@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -421,17 +422,44 @@ func (r *Router) fetchModels(ctx context.Context, u *store.Upstream) ([]string, 
 		Data []struct {
 			ID string `json:"id"`
 		} `json:"data"`
+		Models []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+		Error json.RawMessage `json:"error"`
 	}
 	// 上游返回的模型列表正常只有几 KB，限一个上界避免异常响应把内存吃满。
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxModelsBody)).Decode(&payload); err != nil {
-		return nil, 0, err
+		return nil, 0, fmt.Errorf("返回内容不是 JSON：%w", err)
 	}
-	out := make([]string, 0, len(payload.Data))
-	for _, d := range payload.Data {
+	rows := payload.Data
+	if rows == nil {
+		rows = payload.Models
+	}
+	// 200 但既没有 data 也没有 models，说明打到的不是模型列表接口。
+	// 最常见的写法错误是 Base URL 少了 /v1，直接报空列表会让人以为是上游没加载模型。
+	if rows == nil {
+		if len(payload.Error) > 0 {
+			return nil, 0, fmt.Errorf("上游返回的不是模型列表（%s），Base URL 通常要以 /v1 结尾", clipJSON(payload.Error, 200))
+		}
+		return nil, 0, errors.New("响应里没有 data/models 字段，Base URL 通常要以 /v1 结尾")
+	}
+	out := make([]string, 0, len(rows))
+	for _, d := range rows {
 		out = append(out, d.ID)
 	}
 	sort.Strings(out)
 	return out, time.Since(start), nil
+}
+
+// clipJSON 把上游的错误字段压成一行短文本，过长就截断。
+func clipJSON(raw json.RawMessage, max int) string {
+	s := strings.TrimSpace(string(raw))
+	s = strings.Trim(s, `"`)
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > max {
+		s = s[:max] + "…"
+	}
+	return s
 }
 
 // Models 返回聚合后的模型视图。
