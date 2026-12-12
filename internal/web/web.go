@@ -15,6 +15,8 @@ var assets embed.FS
 type Page struct {
 	// Title 是标签页标题，也用于导出与日志里的产品自称。
 	Title string
+	// Short 是侧栏商标显示的缩写，如 USN；标题完整名走 Title。
+	Short string
 	// Version 是本次构建的版本号，页面展示与排错都以此为准。
 	Version string
 }

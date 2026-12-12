@@ -1236,7 +1236,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	// 先渲染到内存再写响应：模板出错时还能给出 500，而不是吐半页再补错误。
 	var buf bytes.Buffer
-	page := web.Page{Title: "UnionStudioNode", Version: s.version}
+	page := web.Page{Title: "UnionStudioNode", Short: "USN", Version: s.version}
 	if err := web.Render(&buf, "index.html", page); err != nil {
 		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
 		log.Printf("渲染页面失败: %v", err)
