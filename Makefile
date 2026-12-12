@@ -1,8 +1,8 @@
-# UnionStudio —— 聚合网关
+# UnionStudioNode —— 聚合网关
 # 面向 POSIX 环境；Windows 请使用 scripts/build.ps1 与 scripts/release.ps1。
 
-APP     := unionstudio
-CMD     := ./cmd/unionstudio
+APP     := unionstudionode
+CMD     := ./cmd/unionstudionode
 VERSION := $(shell cat VERSION)
 OUT     := bin/$(APP)
 

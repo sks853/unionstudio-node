@@ -17,12 +17,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"unionstudio/internal/journal"
-	"unionstudio/internal/listen"
-	"unionstudio/internal/plugin"
-	"unionstudio/internal/router"
-	"unionstudio/internal/store"
-	"unionstudio/internal/web"
+	"unionstudionode/internal/journal"
+	"unionstudionode/internal/listen"
+	"unionstudionode/internal/plugin"
+	"unionstudionode/internal/router"
+	"unionstudionode/internal/store"
+	"unionstudionode/internal/web"
 )
 
 // Server 承载 HTTP 路由。
@@ -181,7 +181,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			ID:               mv.ID,
 			Object:           "model",
 			Created:          now,
-			OwnedBy:          "unionstudio",
+			OwnedBy:          "unionstudionode",
 			UnionConcurrency: mv.Concurrency,
 			UnionUpstreams:   ids,
 			UnionInflight:    mv.Inflight,
@@ -202,7 +202,7 @@ func (s *Server) handleModelDetail(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"id":                  mv.ID,
 				"object":              "model",
-				"owned_by":            "unionstudio",
+				"owned_by":            "unionstudionode",
 				"x_union_concurrency": mv.Concurrency,
 				"x_union_upstreams":   ids,
 				"x_union_inflight":    mv.Inflight,
@@ -1040,7 +1040,7 @@ func (s *Server) handlePluginInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tmp, err := os.MkdirTemp("", "unionstudio-plugin-")
+	tmp, err := os.MkdirTemp("", "unionstudionode-plugin-")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "temp_failed", err.Error())
 		return
@@ -1236,7 +1236,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	// 先渲染到内存再写响应：模板出错时还能给出 500，而不是吐半页再补错误。
 	var buf bytes.Buffer
-	page := web.Page{Title: "UnionStudio", Version: s.version}
+	page := web.Page{Title: "UnionStudioNode", Version: s.version}
 	if err := web.Render(&buf, "index.html", page); err != nil {
 		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
 		log.Printf("渲染页面失败: %v", err)
@@ -1280,8 +1280,8 @@ func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	doc := exportDoc{
 		Export: exportMeta{
-			Product:      "UnionStudio",
-			ProductID:    "unionstudio",
+			Product:      "UnionStudioNode",
+			ProductID:    "unionstudionode",
 			Role:         "gateway",
 			Version:      s.version,
 			Commit:       s.commit,
@@ -1298,7 +1298,7 @@ func (s *Server) handleExportConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "export_failed", err.Error())
 		return
 	}
-	name := fmt.Sprintf("unionstudio-%s-config-%s.json", fileSafe(s.version), now.Format("20060102-150405"))
+	name := fmt.Sprintf("unionstudionode-%s-config-%s.json", fileSafe(s.version), now.Format("20060102-150405"))
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")
@@ -1339,9 +1339,9 @@ func (s *Server) handleImportConfig(w http.ResponseWriter, r *http.Request) {
 		next = &plain
 	}
 	if doc.Export != nil {
-		if pid := strings.TrimSpace(doc.Export.ProductID); pid != "" && pid != "unionstudio" {
+		if pid := strings.TrimSpace(doc.Export.ProductID); pid != "" && pid != "unionstudionode" {
 			writeErr(w, http.StatusBadRequest, "wrong_product",
-				fmt.Sprintf("这份文件来自 %s，不是 UnionStudio 的配置", doc.Export.Product))
+				fmt.Sprintf("这份文件来自 %s，不是 UnionStudioNode 的配置", doc.Export.Product))
 			return
 		}
 		if doc.Export.ConfigSchema > ConfigSchema {

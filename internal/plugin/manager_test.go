@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"unionstudio/internal/store"
+	"unionstudionode/internal/store"
 )
 
 // newTestManager 造一个独立的管理器：配置与插件目录都在临时目录里。

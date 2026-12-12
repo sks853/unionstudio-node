@@ -10,13 +10,13 @@ import (
 // 这里只验证三件事：能渲染、标题与版本被替换、输出里不留模板动作。
 func TestRenderIndex(t *testing.T) {
 	var buf bytes.Buffer
-	if err := Render(&buf, "index.html", Page{Title: "UnionStudio", Version: "9.9.9"}); err != nil {
+	if err := Render(&buf, "index.html", Page{Title: "UnionStudioNode", Version: "9.9.9"}); err != nil {
 		t.Fatalf("渲染失败: %v", err)
 	}
 	out := buf.String()
 
 	for _, want := range []string{
-		"<title>UnionStudio</title>",
+		"<title>UnionStudioNode</title>",
 		`name="app-version" content="9.9.9"`,
 		"<!DOCTYPE html>",
 		"</html>",

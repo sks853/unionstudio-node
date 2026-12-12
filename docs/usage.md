@@ -1,15 +1,15 @@
 # 使用说明
 
-本文讲怎么把 UnionStudio 跑起来、怎么配上游、页面上各块在做什么。字段含义见[配置说明](configuration.md)，接口细节见[接口说明](http-api.md)。
+本文讲怎么把 UnionStudioNode 跑起来、怎么配上游、页面上各块在做什么。字段含义见[配置说明](configuration.md)，接口细节见[接口说明](http-api.md)。
 
 ## 启动
 
 ```powershell
 pwsh -File scripts/build.ps1     # 产物在 bin/ 下
-./bin/unionstudio.exe            # 读取工作目录的 config.json
+./bin/unionstudionode.exe            # 读取工作目录的 config.json
 ```
 
-POSIX 环境用 `make build`。开发时直接 `go run ./cmd/unionstudio`。
+POSIX 环境用 `make build`。开发时直接 `go run ./cmd/unionstudionode`。
 
 配置文件不存在时，首次启动会写出一份默认配置：对外服务监听 `127.0.0.1:8080`，控制台监听 `127.0.0.1:8081`，上游为空。此时 `/v1/models` 返回空清单，页面能打开但没内容。
 
@@ -84,8 +84,8 @@ API Key 留空表示上游不需要鉴权；有值时以 `Authorization: Bearer`
 ```json
 {
   "_export": {
-    "product": "UnionStudio",
-    "product_id": "unionstudio",
+    "product": "UnionStudioNode",
+    "product_id": "unionstudionode",
     "role": "gateway",
     "version": "0.7.5",
     "commit": "4449b51",

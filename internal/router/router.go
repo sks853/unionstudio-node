@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"unionstudio/internal/store"
+	"unionstudionode/internal/store"
 )
 
 // ErrNoUpstream 表示没有任何上游提供该模型。

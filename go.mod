@@ -1,3 +1,3 @@
-module unionstudio
+module unionstudionode
 
 go 1.24

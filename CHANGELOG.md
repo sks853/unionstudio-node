@@ -12,6 +12,14 @@
 - 提交默认只落本地；需要对外发布时才配置远程并推送，推送前先自查敏感信息与构建产物。
 - 提交前确认没有把 `config.json`、日志、密钥与本机路径带进仓库。
 
+## [0.9.0] - 2026-12-12
+
+### 变更
+
+- 从 UnionStudio 拆出本仓库，承接原项目的全部能力（聚合、择优、探活、并发、请求日志、状态页、配置导入导出、双监听与启停、插件框架），提交历史随仓库一并保留。UnionStudio 同时改为内核形态（核心装配、插件、渲染、通信、下载、保护），两边此后的提交互不影响。
+- 模块路径改为 `unionstudionode`，入口目录与产物名为 `unionstudionode`；配置导入导出里的 `product` / `product_id` 随之改成新标识，旧文件会被明确拒绝并提示来源，而不是静默套用。
+- 插件协议契约仍以 UnionStudioEngine 的 `docs/plugin-api.md` 为唯一来源，本仓库只做这一侧的落地。
+
 ## [0.8.0] - 2026-12-12
 
 ### 新增
@@ -120,7 +128,7 @@
 
 ### 变更
 
-- 目录结构按标准 Go 工程整理：入口从仓库根移到 `cmd/unionstudio`，构建脚本改为指向该包。
+- 目录结构按标准 Go 工程整理：入口从仓库根移到 `cmd/unionstudionode`，构建脚本改为指向该包。
 - 前端页面从根目录 `web/` 迁到 `internal/web/templates`，改成模板渲染：标题与版本号在渲染时注入，页面 `meta` 里能读到 `app-version`。渲染失败返回 500 并记日志，不再吐半页 HTML。
 - 新增 `internal/web` 的渲染测试，覆盖标题替换、版本注入与转义。
 
@@ -132,7 +140,7 @@
 
 ### 新增
 
-- 设置页「服务与配置」新增「导出配置」：`GET /api/config/export` 把当前配置打成 JSON 下载，文件名带版本与导出时间（`unionstudio-0.7.2-config-20261210-193045.json`）。
+- 设置页「服务与配置」新增「导出配置」：`GET /api/config/export` 把当前配置打成 JSON 下载，文件名带版本与导出时间（`unionstudionode-0.7.2-config-20261210-193045.json`）。
 - 导出文件采用信封结构：顶层 `_export` 记录 `product` / `product_id` / `role`（gateway）/ `version` / `commit` / `built_at` / `exported_at` / `config_schema` / `listen` / `contains_secrets`，`config` 段是原样的配置。以后做导入时先比对 `product_id` 与 `config_schema`，就能判断这份配置能否直接落到新版本，以及是否需要迁移。
 - `config_schema` 当前为 1；配置字段改名、删除或语义变化时递增，只新增可选字段不变。`contains_secrets` 标明文件里是否含上游 API Key 明文。
 - 界面语言从顶栏挪进设置页：设置页新增「界面语言」卡，下拉选完立即生效并记在本机（`localStorage` 的 `us.lang`）。顶栏那个只在中英之间切换的按钮和 `.langbtn` 样式一并删掉。

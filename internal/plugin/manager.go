@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"unionstudio/internal/store"
+	"unionstudionode/internal/store"
 )
 
 // 管理器里的时长与并发上限。

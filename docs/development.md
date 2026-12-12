@@ -19,7 +19,7 @@ flowchart LR
 ## 目录与包职责
 
 ```
-cmd/unionstudio/       入口：解析参数、装配依赖、启动 HTTP 服务
+cmd/unionstudionode/       入口：解析参数、装配依赖、启动 HTTP 服务
 internal/router/       上游选择、负载率比较、并发准入与排队
 internal/store/        配置读写、字段级合并、校验、原子落盘
 internal/server/       HTTP 路由、反向代理、管理接口、页面渲染

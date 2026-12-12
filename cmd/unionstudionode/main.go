@@ -1,4 +1,4 @@
-// UnionStudio 把多台上游推理实例聚合成一个 OpenAI 兼容端点。
+// UnionStudioNode 把多台上游推理实例聚合成一个 OpenAI 兼容端点。
 package main
 
 import (
@@ -14,13 +14,13 @@ import (
 	"syscall"
 	"time"
 
-	"unionstudio/internal/journal"
-	netlisten "unionstudio/internal/listen"
-	"unionstudio/internal/plugin"
-	"unionstudio/internal/relaunch"
-	"unionstudio/internal/router"
-	"unionstudio/internal/server"
-	"unionstudio/internal/store"
+	"unionstudionode/internal/journal"
+	netlisten "unionstudionode/internal/listen"
+	"unionstudionode/internal/plugin"
+	"unionstudionode/internal/relaunch"
+	"unionstudionode/internal/router"
+	"unionstudionode/internal/server"
+	"unionstudionode/internal/store"
 )
 
 // 由构建脚本通过 -ldflags 注入，源码里保持可运行的占位值。
@@ -49,7 +49,7 @@ func main() {
 	flag.Parse()
 
 	if *showVer {
-		fmt.Printf("unionstudio %s\ncommit: %s\nbuilt:  %s\n", version, commit, buildTime)
+		fmt.Printf("unionstudionode %s\ncommit: %s\nbuilt:  %s\n", version, commit, buildTime)
 		return
 	}
 
@@ -197,7 +197,7 @@ func main() {
 		_ = admin.Stop()
 	}()
 
-	log.Printf("UnionStudio %s 启动，面板 %s，对外服务 %s，配置 %s，日志 %v",
+	log.Printf("UnionStudioNode %s 启动，面板 %s，对外服务 %s，配置 %s，日志 %v",
 		version, admin.Addr(), svc.Addr(), *configPath, cfg.Log.Enabled)
 	if !isLoopbackAddr(admin.Addr()) {
 		log.Printf("注意：面板监听在 %s 不是本机回环地址，而管理接口（改配置、重启、上游密钥）没有鉴权，"+

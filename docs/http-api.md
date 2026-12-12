@@ -158,7 +158,7 @@ curl http://127.0.0.1:8080/v1/models
 
 ### `GET /api/config/export`
 
-返回附件下载，文件名形如 `unionstudio-0.7.6-config-20261211-152030.json`。内容见[配置说明](configuration.md#导入导出)。`_export.listen` 与 `_export.admin_listen` 是导出那一刻实际在用的两个地址。
+返回附件下载，文件名形如 `unionstudionode-0.7.6-config-20261211-152030.json`。内容见[配置说明](configuration.md#导入导出)。`_export.listen` 与 `_export.admin_listen` 是导出那一刻实际在用的两个地址。
 
 ### `POST /api/config/import`
 
@@ -306,7 +306,7 @@ curl http://127.0.0.1:8080/v1/models
       "id": "some-model",
       "object": "model",
       "created": 1765432100,
-      "owned_by": "unionstudio",
+      "owned_by": "unionstudionode",
       "x_union_concurrency": 0,
       "x_union_upstreams": ["a", "b"],
       "x_union_inflight": 1

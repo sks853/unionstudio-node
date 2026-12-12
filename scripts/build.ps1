@@ -15,14 +15,14 @@ try {
     $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 
     $ldflags = "-s -w -X main.version=$version -X main.commit=$commit -X main.buildTime=$buildTime"
-    Write-Host "构建 unionstudio $version ($commit)"
+    Write-Host "构建 unionstudionode $version ($commit)"
 
     New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-    go build -trimpath -ldflags $ldflags -o "$OutDir/unionstudio.exe" ./cmd/unionstudio
+    go build -trimpath -ldflags $ldflags -o "$OutDir/unionstudionode.exe" ./cmd/unionstudionode
     if ($LASTEXITCODE -ne 0) { throw "go build 失败" }
 
-    $size = [math]::Round((Get-Item "$OutDir/unionstudio.exe").Length / 1MB, 2)
-    Write-Host "完成: $OutDir/unionstudio.exe  ($size MB)"
+    $size = [math]::Round((Get-Item "$OutDir/unionstudionode.exe").Length / 1MB, 2)
+    Write-Host "完成: $OutDir/unionstudionode.exe  ($size MB)"
 }
 finally {
     Pop-Location
