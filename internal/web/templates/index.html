@@ -5,15 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="app-version" content="{{.Version}}" />
 <title>{{.Title}}</title>
+<script>
+  (function () {
+    try {
+      var t = localStorage.getItem("usn.theme") || "dark";
+      if (t === "system") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  })();
+</script>
 <style>
   :root{
     --bg:#0b0e13; --bg2:#0e131a; --panel:#131a22; --panel2:#18212b; --panel3:#1f2a36;
     --line:#222c38; --line2:#2e3a49; --line3:#3a4756;
     --txt:#e8eff7; --dim:#8d9aab; --dim2:#6a7686;
     --ok:#3ddc84; --warn:#f2b544; --err:#ff6b6b; --accent:#4c8dff; --accent2:#7aa2ff;
+    --side-bg:rgba(13,18,24,.72); --scroll:#28323f; --scroll2:#35414f; --hint-bg:rgba(0,0,0,.12); --nav-active:#d3e2ff;
     --radius:10px; --radius-sm:7px;
     --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
   }
+  :root[data-theme="light"]{
+    --bg:#f4f6fa; --bg2:#eef2f8; --panel:#ffffff; --panel2:#f7f9fc; --panel3:#eef2f8;
+    --line:#e2e8f0; --line2:#d3dbe6; --line3:#bcc7d6;
+    --txt:#16202e; --dim:#57667a; --dim2:#7d8ca0;
+    --ok:#12995a; --warn:#a86a12; --err:#cf3b3b; --accent:#3b7ae8; --accent2:#2f6ad4;
+    --side-bg:rgba(255,255,255,.94); --scroll:#c7d2e0; --scroll2:#b3c1d3; --hint-bg:rgba(15,25,40,.04); --nav-active:#1b4fa8;
+  }
+  /* 顶部光斑只为深色服务，浅色下直接去掉，避免压低侧栏文字对比。 */
+  :root[data-theme="light"] body::before{display:none}
   *{box-sizing:border-box}
   .hidden{display:none !important}
   .err{color:var(--err)}
@@ -30,8 +49,8 @@
       radial-gradient(560px 220px at 88% -14%, rgba(61,220,132,.10), transparent 70%);
   }
   ::-webkit-scrollbar{width:10px;height:10px}
-  ::-webkit-scrollbar-thumb{background:#28323f;border-radius:6px;border:2px solid var(--bg)}
-  ::-webkit-scrollbar-thumb:hover{background:#35414f}
+  ::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:6px;border:2px solid var(--bg)}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scroll2)}
   ::-webkit-scrollbar-track{background:transparent}
 
   /* ---------- 布局：左侧导航 + 内容区 ---------- */
@@ -39,7 +58,7 @@
   .side{
     width:236px;flex:0 0 236px;display:flex;flex-direction:column;gap:16px;
     padding:16px 12px 14px;border-right:1px solid var(--line);
-    background:rgba(13,18,24,.72);backdrop-filter:blur(8px);
+    background:var(--side-bg);backdrop-filter:blur(8px);
     position:sticky;top:0;height:100vh
   }
   .side .brand{padding:2px 6px 6px}
@@ -53,7 +72,7 @@
   .side nav a:hover{background:var(--panel);color:var(--txt)}
   .side nav a.active{
     background:linear-gradient(90deg,rgba(76,141,255,.18),rgba(76,141,255,.04));
-    border-color:rgba(76,141,255,.30);color:#d3e2ff;font-weight:550
+    border-color:rgba(76,141,255,.30);color:var(--nav-active);font-weight:550
   }
   .side-foot{margin-top:auto;display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
   .side-foot .pill{align-self:flex-start}
@@ -69,7 +88,7 @@
   /* ---------- 顶栏 ---------- */
   header{
     position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:18px;
-    padding:12px 22px;background:rgba(13,18,24,.86);backdrop-filter:blur(10px);
+    padding:12px 22px;background:var(--side-bg);backdrop-filter:blur(10px);
     border-bottom:1px solid var(--line);
   }
   .brand{display:flex;align-items:center;gap:10px;flex-shrink:0}
@@ -284,7 +303,7 @@
   .stat{color:var(--dim2);font-size:11px;padding:0 14px 12px;line-height:1.7}
   .hint{
     color:var(--dim2);font-size:11px;line-height:1.7;padding:10px 14px;
-    border-top:1px solid var(--line);background:rgba(0,0,0,.12);margin-top:auto
+    border-top:1px solid var(--line);background:var(--hint-bg);margin-top:auto
   }
   .hint b{color:var(--dim);font-weight:500}
 
@@ -542,6 +561,50 @@
     <div class="panels">
       <div class="pcol">
       <section>
+        <h2><span class="title" data-i18n="平台">平台</span><span class="spacer mono" id="adminNow">-</span></h2>
+        <div class="formv">
+          <div class="btnrow">
+            <button class="ghost" data-i18n="控制台地址" onclick="openAdmin()">控制台地址</button>
+            <button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button>
+            <button class="ghost" data-i18n="导入配置" onclick="pickCfg()">导入配置</button>
+          </div>
+          <div class="btnrow">
+            <button class="ghost" data-i18n="重启服务" onclick="askRestart()">重启服务</button>
+            <button class="ghost danger" data-i18n="停止服务" onclick="askStop()">停止服务</button>
+          </div>
+        </div>
+        <input type="file" id="cfgpick" class="hidden" accept=".json,application/json" onchange="importCfg(this)" />
+        <div class="stat" id="cfghint2"></div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="外观">外观</span></h2>
+        <div class="formv">
+          <div><label data-i18n="皮肤">皮肤</label><select id="c_theme" onchange="setTheme(this.value)">
+            <option value="dark" data-i18n="深色">深色</option>
+            <option value="light" data-i18n="浅色">浅色</option>
+            <option value="system" data-i18n="跟随系统">跟随系统</option>
+          </select></div>
+        </div>
+      </section>
+
+      <section>
+        <h2><span class="title" data-i18n="界面语言">界面语言</span><span class="spacer"></span></h2>
+        <div class="formv">
+          <div><label data-i18n="语言">语言</label><select id="c_lang" onchange="setLang(this.value)">
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+            <option value="ru">Русский</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+          </select></div>
+        </div>
+        <div class="hint" data-i18n="切换后整页重载，只影响当前浏览器的显示语言。">切换后整页重载，只影响当前浏览器的显示语言。</div>
+      </section>
+
+      <section>
         <h2><span class="title" data-i18n="对外服务">对外服务</span><span class="spacer mono" id="listenNow">-</span></h2>
         <div class="formv">
           <div class="lisrow">
@@ -577,22 +640,6 @@
         <div class="stat" id="cfghint"></div>
         <div class="hint" data-i18n="并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。">并发全满时请求最多排队这么久，超时返回 429；探活决定模型列表多久刷新一次。</div>
       </section>
-
-      <section>
-        <h2><span class="title" data-i18n="界面语言">界面语言</span><span class="spacer"></span></h2>
-        <div class="formv">
-          <div><label data-i18n="语言">语言</label><select id="c_lang" onchange="setLang(this.value)">
-            <option value="zh">简体中文</option>
-            <option value="en">English</option>
-            <option value="ru">Русский</option>
-            <option value="fr">Français</option>
-            <option value="de">Deutsch</option>
-            <option value="ja">日本語</option>
-            <option value="ko">한국어</option>
-          </select></div>
-        </div>
-        <div class="hint" data-i18n="切换后整页重载，只影响当前浏览器的显示语言。">切换后整页重载，只影响当前浏览器的显示语言。</div>
-      </section>
       </div><!-- /pcol -->
 
       <div class="pcol">
@@ -625,22 +672,6 @@
           <div><button data-i18n="保存记录设置" onclick="saveRecent()">保存记录设置</button></div>
         </div>
         <div class="hint" data-i18n="关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。">关闭后不再记录已完成请求，下方「最近请求」整块收起；「进行中」不受影响。</div>
-      </section>
-
-      <section>
-        <h2><span class="title" data-i18n="服务与配置">服务与配置</span><span class="spacer mono" id="adminNow">-</span></h2>
-        <div class="formv">
-          <div class="btnrow">
-            <button class="ghost" data-i18n="控制台地址" onclick="openAdmin()">控制台地址</button>
-            <button class="ghost" data-i18n="导出配置" onclick="exportCfg()">导出配置</button>
-            <button class="ghost" data-i18n="导入配置" onclick="pickCfg()">导入配置</button>
-            <button class="ghost danger" data-i18n="重启服务" onclick="askRestart()">重启服务</button>
-            <button class="ghost danger" data-i18n="停止服务" onclick="askStop()">停止服务</button>
-          </div>
-        </div>
-        <input type="file" id="cfgpick" class="hidden" accept=".json,application/json" onchange="importCfg(this)" />
-        <div class="stat" id="cfghint2"></div>
-        <div class="hint" data-i18n="重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。">重启会中断正在进行的请求；配置与日志会先落盘，随后自动恢复服务。</div>
       </section>
       </div><!-- /pcol -->
     </div>
@@ -813,6 +844,12 @@ function probeErr(raw) {
 // ---------- 多语言 ----------
 // key 直接用中文原文：中文模式零成本，英文模式查表；没收录的串原样显示。
 const EN = {
+  "平台": "Platform",
+  "外观": "Appearance",
+  "皮肤": "Skin",
+  "深色": "Dark",
+  "浅色": "Light",
+  "跟随系统": "Follow system",
   "多上游聚合网关": "Multi-upstream gateway",
   "面板": "Dashboard",
   "设置": "Settings",
@@ -1052,6 +1089,12 @@ const EN = {
   "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Only the plugin framework is provided here; plugins run as one-shot processes when invoked (one JSON request, one JSON response).",
 };
 const RU = {
+  "平台": "Платформа",
+  "外观": "Оформление",
+  "皮肤": "Скин",
+  "深色": "Тёмная",
+  "浅色": "Светлая",
+  "跟随系统": "Как в системе",
   "多上游聚合网关": "Мультиапстрим-шлюз",
   "面板": "Панель",
   "设置": "Настройки",
@@ -1289,6 +1332,12 @@ const RU = {
   "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Здесь есть только каркас плагинов; при вызове плагин работает как одноразовый процесс (одна JSON-строка запроса, одна JSON-строка ответа).",
 };
 const FR = {
+  "平台": "Plateforme",
+  "外观": "Apparence",
+  "皮肤": "Thème",
+  "深色": "Sombre",
+  "浅色": "Clair",
+  "跟随系统": "Suivre le système",
   "多上游聚合网关": "Passerelle multi-amont",
   "面板": "Tableau de bord",
   "设置": "Réglages",
@@ -1526,6 +1575,12 @@ const FR = {
   "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Seul le cadre du plugin est fourni ; lors de l’appel, le plugin tourne en processus unique (une requête JSON, une réponse JSON).",
 };
 const DE = {
+  "平台": "Plattform",
+  "外观": "Darstellung",
+  "皮肤": "Farbschema",
+  "深色": "Dunkel",
+  "浅色": "Hell",
+  "跟随系统": "Systemeinstellung",
   "多上游聚合网关": "Multi-Upstream-Gateway",
   "面板": "Übersicht",
   "设置": "Einstellungen",
@@ -1763,6 +1818,12 @@ const DE = {
   "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "Es wird nur das Plugin-Grundgerüst bereitgestellt; Plugins laufen bei Aufruf als Einmalprozess (eine JSON-Anfrage, eine JSON-Antwort).",
 };
 const JA = {
+  "平台": "プラットフォーム",
+  "外观": "外観",
+  "皮肤": "スキン",
+  "深色": "ダーク",
+  "浅色": "ライト",
+  "跟随系统": "システムに合わせる",
   "多上游聚合网关": "マルチアップストリームゲートウェイ",
   "面板": "ダッシュボード",
   "设置": "設定",
@@ -2000,6 +2061,12 @@ const JA = {
   "本期只提供插件框架，调用时以一次性进程运行（一行 JSON 请求、一行 JSON 响应）。": "ここではプラグインの枠組みのみ提供します。呼び出し時にワンショットのプロセスとして動作します（1 行の JSON リクエスト、1 行の JSON レスポンス）。",
 };
 const KO = {
+  "平台": "플랫폼",
+  "外观": "모양",
+  "皮肤": "스킨",
+  "深色": "어두운",
+  "浅色": "밝은",
+  "跟随系统": "시스템 설정 따르기",
   "多上游聚合网关": "멀티 업스트림 게이트웨이",
   "面板": "대시보드",
   "设置": "설정",
@@ -2311,6 +2378,15 @@ function setLang(l) {
     history.replaceState(null, "", location.pathname + location.hash);
   }
   location.reload();
+}
+
+// 主题：只影响当前浏览器，不写进服务端配置。
+function setTheme(v) {
+  try { localStorage.setItem("usn.theme", v); } catch (e) {}
+  const t = v === "system"
+    ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+    : v;
+  document.documentElement.setAttribute("data-theme", t);
 }
 
 let cfgLoaded = false;
@@ -3388,6 +3464,10 @@ document.querySelectorAll('.modal').forEach(m => {
 
 // 切页：先按 hash 落位，之后支持 #settings 深链
 applyI18n();
+(function () {
+  var sel = document.getElementById('c_theme');
+  if (sel) sel.value = localStorage.getItem('usn.theme') || 'dark';
+})();
 go(location.hash.slice(1) || 'dash');
 window.addEventListener('hashchange', () => go(location.hash.slice(1) || 'dash'));
 
