@@ -1,5 +1,5 @@
 // UnionStudioNode 的业务脚本，挂在 US 平台骨架上：
-// 壳子、导航、主题、语言、i18n 字典、下载中心都由平台给，这里只做业务。
+// 壳子、导航、主题、语言、i18n 字典、设置页、下载中心都由平台给，这里只做业务。
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtDur = s => {
   if (s < 60) return s + 's';
@@ -48,7 +48,7 @@ function t(s, vars) {
 }
 
 // ---------- DOM ----------
-// 页面按骨架拆成三片，同一时刻只有一片在文档里。
+// 页面按骨架拆成两片，同一时刻只有一片在文档里。
 // 轮询与状态渲染是全站共用的，碰到不属于当前页的节点时就写进这个空节点，不抛错。
 const EMPTY_NODE = {
   textContent: '', innerHTML: '', value: '', checked: false, hidden: false, disabled: false,
@@ -59,14 +59,7 @@ const EMPTY_NODE = {
   setAttribute() {}, getAttribute() { return null; }, focus() {}, click() {}, closest() { return null; }
 };
 const $ = id => document.getElementById(id) || EMPTY_NODE;
-let cfgLoaded = false;
-let logDirty = false;
-let logDir = 'logs';     // 配置里写的日志目录（可能相对），界面显示走 log_dir_abs
-let recentDirty = false;
 let lastStatus = null;
-let lastAdmin = '';      // 最近一次读到的控制台地址，弹层用它做默认值
-let rTimer = null;
-
 
 function setConn(kind, text) {
   const el = $('conn');
@@ -77,69 +70,15 @@ function setConn(kind, text) {
   if (txt) txt.textContent = t(text);
 }
 
-// 监听开关在途时先按用户的意图显示，免得轮询把勾选状态刷回去
-let listenBusyUntil = 0;
-
 // on / addr 是「外部访问」的，adm 是常驻的控制台地址。
-// 开关只剩设置页一个：面板与侧栏只显示状态，控制集中在设置里。
 function syncListenUI(on, addr, adm) {
-  const busy = Date.now() < listenBusyUntil;
-  const el = $('swSet');
-  if (el) {
-    if (!busy) el.checked = on;
-    const wrap = el.closest('.sw');
-    if (wrap) wrap.classList.toggle('busy', busy);
-  }
-  if ($('lisBar')) $('lisBar').classList.toggle('on', on);
   if ($('lisAdmin')) $('lisAdmin').textContent = adm || '-';
-  if ($('lisAddr')) {
-    $('lisAddr').textContent = on ? addr : t('已停止');
-    $('lisAddr').classList.toggle('off', !on);
-  }
+  if ($('lisAddr')) $('lisAddr').textContent = on ? addr : t('已停止');
   if ($('lisSub')) {
     $('lisSub').textContent = on
       ? t('OpenAI 兼容端点在 {a}', {a: addr})
       : t('面板不受影响，随时可以再打开');
   }
-  if ($('lisState')) {
-    $('lisState').textContent = on ? t('正在监听 {a}', {a: addr}) : t('已停止');
-    $('lisState').className = 'lisstate ' + (on ? 'on' : 'off');
-  }
-  if ($('adminNow')) $('adminNow').textContent = adm || '-';
-  if (adm) lastAdmin = adm;
-}
-
-// 开关只影响对外服务；面板是另一条监听，关了也照常刷。
-// 例外是从对外端口打开的面板：那条连接会断，转去控制台地址继续用。
-async function toggleListen(on) {
-  listenBusyUntil = Date.now() + 2600;
-  syncListenUI(on, (lastStatus && lastStatus.listen) || '', (lastStatus && lastStatus.admin_listen) || '');
-  const r = await fetch('/api/listen', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: !!on})
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    listenBusyUntil = 0;
-    alert(j.error?.message || t('操作失败'));
-    poll();
-    return false;
-  }
-  listenBusyUntil = 0;
-  if (!on) {
-    const adm = j.admin_listen || '';
-    if ($('listenHint')) $('listenHint').textContent = t('对外服务已停止，面板仍在 {a}', {a: adm || location.host});
-    // 从对外端口打开的页面马上会断，转到控制台地址。
-    if (adm && location.host !== adm) setTimeout(function () { location.href = 'http://' + adm; }, 700);
-  } else {
-    setTimeout(poll, 300);
-  }
-  return true;
-}
-
-// 开关为关闭时，把子参数整块收起，避免误以为可以调
-function syncVis() {
-  $('logdetail').classList.toggle('hidden', !$('c_log').checked);
-  $('recentLimitCell').classList.toggle('hidden', $('c_recent').value !== '1');
 }
 
 function render(st) {
@@ -160,21 +99,6 @@ function render(st) {
   const logOn = !!lg.enabled;
   $('logstate').textContent = logOn ? t("开启 · {n} 条", {n: lg.written || 0}) : t("关闭");
   $('logstate').className = logOn ? 'on' : 'off';
-  $('logstate2').textContent = logOn
-    ? t("已写 {n} 条 · {sz}", {n: lg.written || 0, sz: fmtBytes(lg.bytes || 0)})
-    : t("未启用");
-  if (!logDirty) $('c_log').checked = logOn;
-  if (!recentDirty) $('c_recent').value = st.recent_enabled ? '1' : '0';
-  syncVis();
-  $('recstate2').textContent = st.recent_enabled
-    ? (st.recent_limit ? t("保留 {n} 条", {n: st.recent_limit}) : t("滚动显示"))
-    : t("已关闭");
-  $('logstat').textContent = logOn
-    ? t("单条上限 {cap} · 已写 {n} 条 · 丢弃 {drop} 条 · 累计 {sz}", {
-        cap: lg.max_body_bytes ? fmtBytes(lg.max_body_bytes) : t("不截断"),
-        n: lg.written || 0, drop: lg.dropped || 0, sz: fmtBytes(lg.bytes || 0)
-      })
-    : '';
 
   const ups = st.upstreams || [];
   const models = st.models || [];
@@ -328,38 +252,6 @@ function render(st) {
   } else {
     bad.classList.add('hidden');
   }
-
-  if (!cfgLoaded) {
-    cfgLoaded = true;
-    loadCfg();
-  }
-}
-
-async function loadCfg() {
-  try {
-    const r = await fetch('/api/config');
-    const d = await r.json();
-    const c = d.config || {};
-    const lv = String(c.listen || '127.0.0.1:8080');
-    const colon = lv.lastIndexOf(':');
-    $('c_host').value = colon > 0 ? lv.slice(0, colon) : lv;
-    $('c_port').value = colon > 0 ? lv.slice(colon + 1) : '8080';
-    const av = String(c.admin_listen || '127.0.0.1:8081');
-    // 控制台地址在弹层里改，这里不覆盖输入框，避免轮询把正在编辑的值冲掉
-    lastAdmin = av;
-    $('c_queue').value = c.queue_timeout_sec ?? 30;
-    $('c_probe').value = c.probe_interval_sec ?? 5;
-    $('c_log').checked = !!c.log?.enabled;
-    // 目录只显示解析后的绝对路径；真正保存的值放在 logDir 里，改目录走弹层。
-    logDir = c.log?.dir ?? 'logs';
-    $('c_logdir').textContent = d.log_dir_abs || logDir;
-    $('c_logdir').title = d.log_dir_abs || logDir;
-    $('c_logmax').value = Math.round((c.log?.max_body_bytes ?? 0) / 1024);
-    $('c_logdays').value = c.log?.keep_days ?? 7;
-    $('c_recent').value = c.recent?.enabled ? '1' : '0';
-    $('c_recentlimit').value = c.recent?.limit ?? 0;
-    syncVis();
-  } catch (e) { /* 状态轮询会把连接状态显示出来 */ }
 }
 
 async function poll() {
@@ -371,149 +263,6 @@ async function poll() {
   } catch (e) {
     setConn('bad', '连接中断');
   }
-}
-
-async function postCfg(body) {
-  const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-  if (!r.ok) { const j = await r.json(); alert(j.error?.message || t('保存失败')); return false; }
-  await r.json();
-  poll();
-  return true;
-}
-
-async function saveCore() {
-  await postCfg({
-    queue_timeout_sec: parseInt($('c_queue').value || '30', 10),
-    probe_interval_sec: parseInt($('c_probe').value || '5', 10)
-  });
-}
-
-async function saveListen() {
-  const host = $('c_host').value.trim() || '127.0.0.1';
-  const port = parseInt($('c_port').value || '8080', 10);
-  if (!(port > 0 && port < 65536)) { alert(t('端口需在 1..65535 之间')); return; }
-  await applyListen(host + ':' + port);
-}
-
-// 恢复本机默认监听，等同手动把地址端口填回 127.0.0.1:8080 再应用。
-function resetListen() {
-  $('c_host').value = '127.0.0.1';
-  $('c_port').value = '8080';
-  applyListen('127.0.0.1:8080');
-}
-
-// 控制台地址在弹层里改：打开时按当前地址回填，关上不影响任何状态
-function openAdmin() {
-  const av = String(lastAdmin || location.host || '127.0.0.1:8081');
-  const ac = av.lastIndexOf(':');
-  $('c_ahost').value = ac > 0 ? av.slice(0, ac) : av;
-  $('c_aport').value = ac > 0 ? av.slice(ac + 1) : '8081';
-  if ($('aNow')) $('aNow').textContent = av || '-';
-  if ($('adminHint')) $('adminHint').textContent = '';
-  $('amodal').classList.remove('hidden');
-  setTimeout(() => $('c_aport').focus(), 30);
-}
-
-function closeAdmin() {
-  $('amodal').classList.add('hidden');
-}
-
-// 控制台地址走普通配置接口：切成功才落盘，失败原样不动。
-async function saveAdmin() {
-  const host = $('c_ahost').value.trim() || '127.0.0.1';
-  const port = parseInt($('c_aport').value || '8080', 10);
-  if (!(port > 0 && port < 65536)) { alert(t('端口需在 1..65535 之间')); return false; }
-  const addr = host + ':' + port;
-  const r = await fetch('/api/config', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({admin_listen: addr})});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    if ($('adminHint')) $('adminHint').textContent = j.error?.message || t('保存失败');
-    return false;
-  }
-  const now = j.admin_listen || addr;
-  if ($('adminHint')) $('adminHint').textContent = t('控制台现在在 {a}', {a: now});
-  lastAdmin = now;
-  if (now !== location.host) alert(t('控制台已切到 {a}，请改用该地址打开面板', {a: now}));
-  else closeAdmin();
-  poll();
-  return true;
-}
-
-// 切监听是独立动作：后端先在新地址上起来，成了才写配置，失败则原样不动。
-async function applyListen(addr) {
-  const hint = $('listenHint');
-  const r = await fetch('/api/listen', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({listen: addr})});
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    if (hint) hint.textContent = j.error?.message || t('切换监听失败');
-    return false;
-  }
-  const now = j.listen || '';
-  if (!now) {
-    // 对外服务正停着：这次只把地址存下来，不顺手打开。
-    if (hint) hint.textContent = t('已保存 {a}，对外服务当前是停止状态', {a: j.saved || addr});
-    loadCfg();
-    poll();
-    return true;
-  }
-  if (hint) hint.textContent = t('现在监听：{a}', {a: now});
-  loadCfg();
-  poll();
-  // 页面在控制台上就什么都不用做——换的只是对外服务，控制台没动。
-  // 只有从对外端口打开的页面会因为换地址失联，这时才提示改用控制台地址。
-  const adm = (lastStatus && lastStatus.admin_listen) || '';
-  if (adm && location.host !== adm && now !== location.host) {
-    alert(t('本页所在的对外地址已停止，请改用控制台 {a} 打开', {a: adm}));
-  }
-  return true;
-}
-
-async function saveLog() {
-  const kb = parseInt($('c_logmax').value || '0', 10);
-  const ok = await postCfg({ log: {
-    enabled: $('c_log').checked,
-    dir: logDir || 'logs',
-    max_body_bytes: Math.max(0, (isNaN(kb) ? 0 : kb) * 1024),
-    keep_days: parseInt($('c_logdays').value || '0', 10)
-  }});
-  if (ok) logDirty = false;
-}
-
-// 日志目录：交给平台的本机目录选择器，不再让用户手打路径。
-function openLogDir() {
-  if (window.USPicker) {
-    window.USPicker.pickDir({ start: logDir || '' }).then(function (r) {
-      if (!r || !r.paths || !r.paths.length) return;
-      logDir = r.paths[0];
-      $('c_logdir').textContent = logDir;
-      $('c_logdir').title = logDir;
-      saveLog();
-    });
-    return;
-  }
-  $('c_logdir_input').value = logDir || 'logs';
-  $('lmodal').classList.remove('hidden');
-  $('c_logdir_input').focus();
-}
-function closeLogDir() {
-  $('lmodal').classList.add('hidden');
-}
-function saveLogDir() {
-  const v = $('c_logdir_input').value.trim();
-  if (!v) return;
-  logDir = v;
-  $('c_logdir').textContent = v;
-  $('c_logdir').title = v;
-  closeLogDir();
-  saveLog();
-}
-
-async function saveRecent() {
-  const ok = await postCfg({ recent: {
-    enabled: $('c_recent').value === '1',
-    limit: parseInt($('c_recentlimit').value || '0', 10)
-  }});
-  if (ok) recentDirty = false;
 }
 
 // ---------- 新建 / 编辑上游 ----------
@@ -679,101 +428,6 @@ async function delUp(id) {
 async function probe(id) {
   await fetch('/api/upstreams/' + encodeURIComponent(id) + '/probe', {method:'POST'});
   poll();
-}
-
-// ---------- 导出 / 导入配置 ----------
-// 导出交给浏览器下载，不碰页面状态。
-function exportCfg() {
-  location.href = '/api/config/export';
-}
-
-function pickCfg() { $('cfgpick').click(); }
-
-// 选中的文件整体替换当前配置：服务端校验、落盘、重新探活，页面随后刷新。
-async function importCfg(input) {
-  const f = input.files && input.files[0];
-  if (!f) return;
-  input.value = '';              // 清空后同一个文件还能再选一次
-  let text = '';
-  try { text = await f.text(); } catch (e) { alert(t('导入失败')); return; }
-  try {
-    const r = await fetch('/api/config/import', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: text
-    });
-    const j = await r.json();
-    if (!r.ok) { alert((j.error && j.error.message) || t('导入失败')); return; }
-    $('cfghint2').textContent = t('上游实例') + ' ' + (j.upstreams || 0) +
-      (j.need_restart ? ' · ' + t('监听地址已改，重启后生效') : '');
-    poll();
-  } catch (e) {
-    alert(t('导入失败'));
-  }
-}
-
-// ---------- 停止 ----------
-// 进程退出后页面会显示连接中断；再启动需要在命令行重新运行一次。
-function askStop() {
-  if (!confirm(t('停止服务') + '?')) return;
-  fetch('/api/stop', {method: 'POST'}).then(async r => {
-    if (!r.ok) {
-      const j = await r.json().catch(() => ({}));
-      alert((j.error && j.error.message) || t('停止服务'));
-    }
-  }).catch(() => {});
-}
-
-// ---------- 重启 ----------
-// 两道关：先点「重启服务」开弹层，再点一次带 3 秒冷静期的「确认重启」。
-function askRestart() {
-  const st = lastStatus;
-  const n = st ? (st.inflight || []).length : 0;
-  $('rtitle').textContent = n ? t('当前 {n} 条进行中', {n}) : (st ? t('当前无进行中请求') : '');
-  $('rgo').disabled = true;
-  let left = 3;
-  $('rgo').textContent = t('确认重启（{n}）', {n: left});
-  $('rmodal').classList.remove('hidden');
-  clearInterval(rTimer);
-  rTimer = setInterval(() => {
-    left -= 1;
-    if (left > 0) { $('rgo').textContent = t('确认重启（{n}）', {n: left}); return; }
-    clearInterval(rTimer);
-    rTimer = null;
-    $('rgo').textContent = t('确认重启');
-    $('rgo').disabled = false;
-  }, 1000);
-}
-
-function closeRestart() {
-  clearInterval(rTimer);
-  rTimer = null;
-  $('rmodal').classList.add('hidden');
-}
-
-async function doRestart() {
-  closeRestart();
-  setConn('warn', '正在重启…');
-  try {
-    await fetch('/api/restart', {method:'POST'});
-  } catch (e) { /* 进程可能刚好在应答前退出，照常等恢复 */ }
-
-  // 等新进程接上：先观察到一次连接失败，再等到能取到很小的 uptime，就刷新页面。
-  let down = false;
-  for (let i = 0; i < 120; i++) {
-    await new Promise(r => setTimeout(r, 500));
-    try {
-      const r = await fetch('/api/status');
-      const st = await r.json();
-      if ((down && st.uptime_sec <= 60) || (i >= 8 && st.uptime_sec <= 20)) {
-        location.reload();
-        return;
-      }
-    } catch (e) {
-      down = true;
-    }
-  }
-  setConn('bad', '重启后未能连上');
 }
 
 // ---------- 插件 ----------
@@ -1117,16 +771,14 @@ function renderInstallResults(results) {
 // Esc 关闭弹层；点遮罩空白处也关闭。不属于当前页的弹层由空节点兜住。
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (!$('rmodal').classList.contains('hidden')) closeRestart();
-  else if (!$('modal').classList.contains('hidden')) closeUp();
+  if (!$('modal').classList.contains('hidden')) closeUp();
   else if (!$('pmodel').classList.contains('hidden')) closePluginCfg();
   else if (!$('opmodal').classList.contains('hidden')) closePluginOp();
 });
 document.querySelectorAll('.modal').forEach(m => {
   m.addEventListener('mousedown', e => {
     if (e.target !== m) return;
-    if (m.id === 'rmodal') closeRestart();
-    else if (m.id === 'modal') closeUp();
+    if (m.id === 'modal') closeUp();
     else if (m.id === 'pmodel') closePluginCfg();
     else if (m.id === 'opmodal') closePluginOp();
   });
@@ -1134,13 +786,6 @@ document.querySelectorAll('.modal').forEach(m => {
 
 // 平台 app.js 先跑完（壳子、主题、语言、状态 chip、下载中心），再由本文件接管业务。
 US.bootPage(function () {
-  if (document.getElementById('c_log')) {
-    $('c_log').addEventListener('change', () => { logDirty = true; syncVis(); });
-    $('c_recent').addEventListener('change', () => {
-      recentDirty = true;
-      $('recentLimitCell').classList.toggle('hidden', $('c_recent').value !== '1');
-    });
-  }
   if (document.getElementById('page-plugins')) loadPlugins();
 });
 

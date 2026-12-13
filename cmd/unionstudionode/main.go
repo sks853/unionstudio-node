@@ -21,6 +21,9 @@ import (
 	"unionstudionode/internal/router"
 	"unionstudionode/internal/server"
 	"unionstudionode/internal/store"
+
+	"unionstudio/platform/logx"
+	"unionstudio/platform/notify"
 )
 
 // 由构建脚本通过 -ldflags 注入，源码里保持可运行的占位值。
@@ -53,9 +56,6 @@ func main() {
 		return
 	}
 
-	log.SetFlags(log.Ltime)
-	log.SetPrefix("[union] ")
-
 	// 看护模式：只等端口释放、延迟几秒、拉起新实例，然后自己退出。
 	if *watchPID > 0 {
 		if err := relaunch.Watchdog(*watchPID, *watchAddr, time.Duration(*watchDelay)*time.Second, flag.Args()); err != nil {
@@ -69,6 +69,43 @@ func main() {
 		log.Fatalf("加载配置失败: %v", err)
 	}
 	cfg := st.Snapshot()
+
+	// 实例根就是配置文件所在目录；平台运行日志落在 <根>/runlogs，与 journal
+	// 的请求审计日志分目录存放，两种日志互不并入。
+	root, _ := filepath.Abs(filepath.Dir(*configPath))
+	runLogDir := filepath.Join(root, "runlogs")
+	logger, logErr := logx.Open(logx.Options{
+		Dir:       runLogDir,
+		Enabled:   true,
+		MaxSizeMB: 20,
+		KeepDays:  7,
+		Level:     logx.Info,
+		Ring:      500,
+	})
+	if logErr != nil {
+		// 日志目录不可写不该阻止启动：降级为只写标准输出。
+		logger.Warn("log", "运行日志目录不可写，本次只输出到标准输出", "dir", runLogDir, "err", logErr)
+	}
+	logs := logx.NewManager(logger, logx.ManagerOptions{
+		Dir:       runLogDir,
+		Enabled:   true,
+		MaxSizeMB: 20,
+		KeepDays:  7,
+		Level:     logx.Info,
+		Ring:      500,
+	})
+	// 标准库与第三方日志汇入同一个落盘句柄；时间戳与组件名由结构化记录自带，
+	// 级别、前缀全部清空，避免每一行再套一层重复信息。
+	log.SetOutput(logger)
+	log.SetFlags(0)
+	log.SetPrefix("")
+	defer logger.Close()
+
+	// 通知中心与运行日志共用实例根，但各自落盘：通知带着已读状态，不该被日志滚动带走。
+	notes, nerr := notify.Open(root, notify.DefaultLimit)
+	if nerr != nil {
+		logger.Warn("notify", "通知记录不可用，本次以空列表启动", "err", nerr)
+	}
 	addr := cfg.Listen
 	if *listen != "" {
 		addr = *listen
@@ -128,6 +165,8 @@ func main() {
 	app := server.New(st, rt, jr, version)
 	app.SetBuild(commit, buildTime) // 导出配置时把构建信息一起写进文件
 	app.SetPlugins(pm)
+	app.SetLogs(logs)
+	app.SetNotifications(notes)
 
 	// 两个监听各管一摊：面板常驻，对外服务可停。
 	svc := netlisten.New(app.Handler())
@@ -175,11 +214,14 @@ func main() {
 
 	// 手改配置文件里的 listen / admin_listen 同样算数：变了就在运行中切过去，
 	// 切不动（端口被占）只记一行日志，进程继续在原地址服务。
+	//
+	// 只在对外服务本来就开着时才切：停着的时候写配置（改任何一项设置都会落盘）
+	// 不能顺手把服务打开——「停」是运行态，得由开关或 /api/listen 明确恢复。
 	st.OnChange(func(c *store.Config, cause error) {
 		if cause != nil || c == nil {
 			return
 		}
-		if v := strings.TrimSpace(c.Listen); v != "" && v != svc.Addr() {
+		if v := strings.TrimSpace(c.Listen); v != "" && svc.Listening() && v != svc.Addr() {
 			if err := svc.Swap(v); err != nil {
 				log.Printf("[listen] 配置里的 %s 未能生效: %v", v, err)
 			}
@@ -199,6 +241,14 @@ func main() {
 
 	log.Printf("UnionStudioNode %s 启动，面板 %s，对外服务 %s，配置 %s，日志 %v",
 		version, admin.Addr(), svc.Addr(), *configPath, cfg.Log.Enabled)
+	// 启动事件记一条通知：通知列表因此有时间线起点，也能看出这是第几次重启后的会话。
+	notes.Publish(notify.In{
+		Level:  notify.LevelInfo,
+		Source: "app",
+		Title:  "UnionStudioNode 已启动",
+		Body:   fmt.Sprintf("v%s · %s", version, admin.Addr()),
+		Fields: map[string]string{"version": version, "addr": admin.Addr()},
+	})
 	if !isLoopbackAddr(admin.Addr()) {
 		log.Printf("注意：面板监听在 %s 不是本机回环地址，而管理接口（改配置、重启、上游密钥）没有鉴权，"+
 			"只应在可信网络里这样部署", admin.Addr())

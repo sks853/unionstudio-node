@@ -23,6 +23,10 @@ import (
 	"unionstudionode/internal/router"
 	"unionstudionode/internal/store"
 	"unionstudionode/internal/web"
+
+	"unionstudio/platform/logx"
+	"unionstudio/platform/notify"
+	pweb "unionstudio/platform/web"
 )
 
 // Server 承载 HTTP 路由。
@@ -39,6 +43,10 @@ type Server struct {
 	als     *listen.Server // 管理面板监听，常驻
 	restart func()
 	stop    func()
+
+	// 平台运行日志与通知中心：由 main 装配后注入，nil 时对应接口回 501。
+	logs  *logx.Manager
+	notes *notify.Manager
 
 	restarting atomic.Bool // 防止重复触发重启
 
@@ -65,6 +73,12 @@ func (s *Server) SetListen(ls *listen.Server) { s.ls = ls }
 
 // SetAdminListen 注入管理面板的监听管理器。它常驻，面板的开关碰不到它。
 func (s *Server) SetAdminListen(ls *listen.Server) { s.als = ls }
+
+// SetLogs 注入平台运行日志管理器；/api/logs 与状态页日志摘要都从它读。
+func (s *Server) SetLogs(m *logx.Manager) { s.logs = m }
+
+// SetNotifications 注入通知中心管理器；顶栏铃铛与 /api/notifications* 由它提供。
+func (s *Server) SetNotifications(m *notify.Manager) { s.notes = m }
 
 // SetPlugins 注入插件管理器；不注入时插件接口一律 501。
 func (s *Server) SetPlugins(pm *plugin.Manager) { s.pm = pm }
@@ -103,6 +117,13 @@ func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string
 		log.Printf("面板初始化失败: %v", err)
 	} else {
 		s.ui = ui
+		// 设置页只把 schema 交给平台模板；概览与插件页不带额外数据。
+		ui.SetPageData(func(pageID string) any {
+			if pageID == pweb.PageSettings {
+				return s.settingsPage()
+			}
+			return nil
+		})
 	}
 	return s
 }
@@ -152,8 +173,14 @@ func (s *Server) routes(withV1 bool) http.Handler {
 	mux.HandleFunc("POST /api/upstreams/{id}/probe", s.handleProbe)
 	mux.HandleFunc("POST /api/probe-models", s.handleProbeModels)
 	mux.HandleFunc("POST /api/listen", s.handleListen)
+	mux.HandleFunc("POST /api/listen/reset", s.handleListenReset)
 	mux.HandleFunc("POST /api/restart", s.handleRestart)
 	mux.HandleFunc("POST /api/stop", s.handleStop)
+
+	// 平台统一提供：设置保存端点、运行日志查看与通知中心。
+	pweb.MountSettings(mux, s.settingsPage())
+	logx.Mount(mux, s.logs)
+	notify.Mount(mux, s.notes)
 
 	// 插件：列表、扫描、安装、启停、参数与自定义动作。
 	mux.HandleFunc("GET /api/plugins", s.handlePlugins)
@@ -499,13 +526,14 @@ func extractModel(body []byte) string {
 // statusView 是 /api/status 的完整载荷。
 type statusView struct {
 	router.Status
-	Log            journal.Stats `json:"log"`
-	ConfigPath     string        `json:"config_path"`
-	ConfigError    string        `json:"config_error"`
-	ConfigErrorAt  time.Time     `json:"config_error_at"`
-	Listening      bool          `json:"listening"`
-	AdminListen    string        `json:"admin_listen"`
-	AdminListening bool          `json:"admin_listening"`
+	Log            journal.Stats  `json:"log"`
+	ConfigPath     string         `json:"config_path"`
+	ConfigError    string         `json:"config_error"`
+	ConfigErrorAt  time.Time      `json:"config_error_at"`
+	Listening      bool           `json:"listening"`
+	AdminListen    string         `json:"admin_listen"`
+	AdminListening bool           `json:"admin_listening"`
+	Notifications  notify.Summary `json:"notifications"`
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
@@ -522,7 +550,7 @@ func (s *Server) statusView() statusView {
 	} else {
 		st.Listen = ""
 	}
-	return statusView{
+	view := statusView{
 		Status:         st,
 		Log:            s.jr.Stats(),
 		ConfigPath:     s.st.Path(),
@@ -532,6 +560,10 @@ func (s *Server) statusView() statusView {
 		AdminListen:    s.adminAddr(),
 		AdminListening: s.adminAddr() != "",
 	}
+	if s.notes != nil {
+		view.Notifications = s.notes.Summary()
+	}
+	return view
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

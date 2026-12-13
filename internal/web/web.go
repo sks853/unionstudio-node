@@ -1,8 +1,7 @@
 // Package web 把 UnionStudioNode 的页面挂到 US 平台骨架上。
 //
-// 壳子、导航、主题、语言、i18n、下载中心都来自 unionstudio/platform/web：
-// 这里只提供三个页面片段、一份业务脚本与一份业务样式，外加 USN 自己的文案。
-// 因此 USN 与 US 的侧栏、图标、皮肤、设置页排版必然一致——它们是同一份模板。
+// 壳子、导航、主题、语言、i18n、设置页与下载中心都来自 unionstudio/platform/web：
+// 这里只提供概览、插件两段业务片段、一份业务脚本与一份业务样式，外加 USN 自己的文案。
 package web
 
 import (
@@ -22,16 +21,16 @@ const Product = "UnionStudioNode"
 
 // UI 是一份已解析好的平台渲染器，进程内构造一次复用到底。
 type UI struct {
-	r       *pweb.Renderer
-	version string
+	r        *pweb.Renderer
+	version  string
+	dataHook func(pageID string) any
 }
 
 // New 解析页面片段、合并 USN 文案，并把业务脚本与样式登记进壳子。
 func New(version string) (*UI, error) {
 	r, err := pweb.New([]pweb.Page{
-		// 三个页面都走平台的槽位：导航位置、文案键、图标与 US 完全一致。
+		// 业务页面走平台槽位；设置页由平台内置模板提供，产品不自带片段。
 		{ID: pweb.PageOverview, LabelKey: "nav.overview", Order: 10, Template: "overview.html", FS: assets, Prefix: "templates/pages"},
-		{ID: pweb.PageSettings, LabelKey: "nav.settings", Order: 60, Template: "settings.html", FS: assets, Prefix: "templates/pages"},
 		{ID: pweb.PagePlugins, LabelKey: "nav.plugins", Order: 90, Template: "plugins.html", FS: assets, Prefix: "templates/pages"},
 	})
 	if err != nil {
@@ -55,11 +54,25 @@ func New(version string) (*UI, error) {
 	return &UI{r: r, version: version}, nil
 }
 
-// Handler 返回面板三个页面与静态资源的路由。
+// SetPageData 注入页面数据钩子：渲染某页时用它取该页的数据（设置页取 schema）。
+// 未注入时页面数据为 nil，平台内置片段按空数据渲染。
+func (u *UI) SetPageData(fn func(pageID string) any) {
+	u.dataHook = fn
+}
+
+func (u *UI) pageData(id string) any {
+	if u.dataHook == nil {
+		return nil
+	}
+	return u.dataHook(id)
+}
+
+// Handler 返回面板页面与静态资源的路由。
 // 页面地址与 US 一致：/（面板）、/p/settings、/p/plugins。
 func (u *UI) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /assets/{name}", u.handleAsset)
+	mux.HandleFunc("GET /p/logs", u.page(pweb.PageLogs))
 	mux.HandleFunc("GET /p/settings", u.page(pweb.PageSettings))
 	mux.HandleFunc("GET /p/plugins", u.page(pweb.PagePlugins))
 	mux.HandleFunc("GET /", u.page(pweb.PageOverview))
@@ -83,6 +96,7 @@ func (u *UI) page(id string) http.HandlerFunc {
 			Product:       Product,
 			Version:       u.version,
 			Title:         u.r.T(lang, "nav."+id),
+			Data:          u.pageData(id),
 			HideDownloads: true, // USN 没有下载能力，壳子连入口带浮层都不渲染
 		}); err != nil {
 			http.Error(w, "页面渲染失败", http.StatusInternalServerError)

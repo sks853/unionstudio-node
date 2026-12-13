@@ -14,6 +14,22 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-13
+
+设置页迁到平台统一实现：USN 只声明数据、schema 与保存端点，不再自带设置页 HTML 与保存脚本。
+
+### 变更
+
+- 删除 USN 自有的设置页片段 `internal/web/templates/pages/settings.html`；`usn.js` 移除全部设置页渲染/保存函数（loadCfg、postCfg、saveCore、saveListen、resetListen、openAdmin、closeAdmin、saveAdmin、applyListen、saveLog、openLogDir、closeLogDir、saveLogDir、saveRecent、syncVis、exportCfg、pickCfg、importCfg、askStop、askRestart、closeRestart、doRestart）与三个自绘弹层（#rmodal/#amodal/#lmodal）及其内联调用。
+- 设置页改由平台 `web` 包按 schema 渲染：`internal/server/settings.go` 组装 `SettingsPage`（平台、对外服务、调度、请求日志、近期记录五个区块），保存统一走 `POST /api/settings`，区块与字段的校验、swap + 落盘失败回滚顺序与原 `POST /api/config` 对齐；`POST /api/config` 现有语义保留不变。
+- 接入平台运行日志 `logx`：实例根 `runlogs/`（与 journal 请求审计日志分目录存放），info 级别、单文件 20MB、保留 7 天；`GET /api/logs`、`POST /api/logs/clear` 由平台 `Mount` 提供；标准库日志汇入同一落盘句柄。
+- 接入平台通知中心 `notify`：通知数据文件落实例根，`/api/notifications*` 由平台 `Mount` 提供；壳子铃铛与浮层只有平台 `app.js` 一份；`/api/status` 带 `notifications` 摘要。
+- 新增 `POST /api/listen/reset`：对外监听恢复默认地址，仍走 swap + 落盘。
+
+### 说明
+
+- journal 的请求日志保持原样，不并入平台运行日志；两套日志分目录、各自滚动与清理。
+
 ## [0.11.0] - 2026-12-13
 
 这一版把面板从自建单页模板换成 UnionStudio 平台骨架，并把路径选择接上平台。
