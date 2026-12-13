@@ -15,3 +15,6 @@ config.local.json
 .vscode/
 .idea/
 *.tmp
+
+# 联调用的假上游等一次性脚本目录
+/.fake/
