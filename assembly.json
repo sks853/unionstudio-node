@@ -1,6 +1,6 @@
 {
   "product": "UnionStudioNode",
-  "admin_listen": "192.168.1.10:8083",
+  "admin_listen": "127.0.0.1:8083",
   "data_port": 8082,
   "shared_dir": "shared"
 }
