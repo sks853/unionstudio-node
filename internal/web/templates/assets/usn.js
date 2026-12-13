@@ -479,8 +479,18 @@ async function saveLog() {
   if (ok) logDirty = false;
 }
 
-// 日志目录弹层：界面只显示解析后的绝对路径，改目录在这里输入。
+// 日志目录：交给平台的本机目录选择器，不再让用户手打路径。
 function openLogDir() {
+  if (window.USPicker) {
+    window.USPicker.pickDir({ start: logDir || '' }).then(function (r) {
+      if (!r || !r.paths || !r.paths.length) return;
+      logDir = r.paths[0];
+      $('c_logdir').textContent = logDir;
+      $('c_logdir').title = logDir;
+      saveLog();
+    });
+    return;
+  }
   $('c_logdir_input').value = logDir || 'logs';
   $('lmodal').classList.remove('hidden');
   $('c_logdir_input').focus();

@@ -139,6 +139,8 @@ func (s *Server) routes(withV1 bool) http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/status", s.handleStatus)
+	mux.HandleFunc("GET /api/fs", s.handleFS)
+	mux.HandleFunc("POST /api/fs/upload", s.handleFSUpload)
 	mux.HandleFunc("GET /api/events", s.handleEvents)
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
 	mux.HandleFunc("POST /api/config", s.handlePostConfig)
