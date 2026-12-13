@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -32,6 +33,10 @@ type assembly struct {
 	DataPort    int    `json:"data_port"`
 	// SharedDir 是插件与共享数据的根（相对实例根），空则用 shared。
 	SharedDir string `json:"shared_dir"`
+	// PluginID 是组合里挂载的那个插件；Landing 是首页转到的插件路径。
+	// 两者都从配置读，换插件只改 assembly.json，不改组装器。
+	PluginID string `json:"plugin_id"`
+	Landing  string `json:"landing"`
 }
 
 // kernelConfig 写出给内核的配置。字段与 platform/config 一一对应，
@@ -99,13 +104,19 @@ func run() error {
 	if asm.SharedDir == "" {
 		asm.SharedDir = "shared"
 	}
+	if asm.PluginID == "" {
+		asm.PluginID = "router"
+	}
+	if asm.Landing == "" {
+		asm.Landing = "/plugin/" + asm.PluginID + "/"
+	}
 
 	usDir := filepath.Join(root, "UnionStudio")
 	uspDir := filepath.Join(root, "UnionStudioPlugin")
 	if _, err := os.Stat(filepath.Join(usDir, "go.mod")); err != nil {
 		return errors.New("UnionStudio 子模块不存在：先执行 git submodule update --init --recursive")
 	}
-	pluginDir := filepath.Join(uspDir, "plugins", "router")
+	pluginDir := filepath.Join(uspDir, "plugins", asm.PluginID)
 	pluginVersion, err := pluginVersionOf(pluginDir)
 	if err != nil {
 		return err
@@ -118,7 +129,16 @@ func run() error {
 
 	dist := asm2abs(root, *out)
 	binDir := filepath.Join(dist, "bin")
-	pluginOut := filepath.Join(dist, asm.SharedDir, "plugins", "router")
+	pluginOut := filepath.Join(dist, asm.SharedDir, "plugins", asm.PluginID)
+	// 组装产物由本程序独占：重跑前先清掉上一轮的二进制与插件目录，
+	// 否则插件改名、或者产物里多出一个旧文件，都会悄悄留到下一次运行。
+	// dist 下的运行期数据（data/logs/downloads）不在此列，不动。
+	if err := os.RemoveAll(binDir); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(pluginOut); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		return err
 	}
@@ -131,7 +151,7 @@ func run() error {
 	fmt.Printf("组装 UnionStudioNode %s\n  US  %s\n  USP %s\n", ver, usCommit, uspCommit)
 
 	// 1. 内核：版本与提交号注入二进制，状态页与接口都能溯源。
-	kernel := filepath.Join(binDir, "unionstudio.exe")
+	kernel := filepath.Join(binDir, "unionstudio"+exeSuffix())
 	builtAt := time.Now().UTC().Format(time.RFC3339)
 	ldflags := fmt.Sprintf("-s -w -X main.version=%s -X main.commit=%s -X main.buildTime=%s",
 		ver, usCommit, builtAt)
@@ -142,7 +162,7 @@ func run() error {
 	fmt.Println("  内核 → " + kernel)
 
 	// 2. 构建工具：插件不能自编，必须借内核的 usbuild。
-	usbuild := filepath.Join(binDir, "usbuild.exe")
+	usbuild := filepath.Join(binDir, "usbuild"+exeSuffix())
 	if err := goRun(*goBin, usDir, "build", "-trimpath", "-buildvcs=false",
 		"-ldflags", "-s -w", "-o", usbuild, "./cmd/usbuild"); err != nil {
 		return fmt.Errorf("编译 usbuild 失败: %w", err)
@@ -150,20 +170,20 @@ func run() error {
 
 	// 3. 插件：交给 usbuild，产物是核对过的插件目录（清单 + exe + 页面）。
 	if err := goRun(usbuild, usDir, "-dir", pluginDir, "-out", pluginOut); err != nil {
-		return fmt.Errorf("构建 router 插件失败: %w", err)
+		return fmt.Errorf("构建 %s 插件失败: %w", asm.PluginID, err)
 	}
 	fmt.Println("  插件 → " + pluginOut)
 
 	// 4. 配置：产品名、首页、监听、插件选择一次写全，不再手工改。
 	cfg := kernelConfig{
 		AdminListen: asm.AdminListen,
-		Product:     productConfig{Name: asm.Product, Landing: "/plugin/router/"},
+		Product:     productConfig{Name: asm.Product, Landing: asm.Landing},
 		Log:         map[string]any{"enabled": false, "dir": "logs", "max_size_mb": 20, "keep_days": 7, "level": "info"},
 		Download:    map[string]any{"dir": "downloads", "parallel": 2},
 		SharedDir:   asm.SharedDir,
 		Update:      map[string]any{"feed_url": "", "channel": "stable", "auto_check": false, "check_interval_hours": 24},
 		Plugins: []pluginSelection{{
-			ID:     "router",
+			ID:     asm.PluginID,
 			Values: map[string]string{"port_data": fmt.Sprint(asm.DataPort)},
 		}},
 	}
@@ -217,6 +237,14 @@ func repoRoot() (string, error) {
 		dir = parent
 	}
 	return "", errors.New("找不到仓库根（需要同时存在 go.mod 与 VERSION）")
+}
+
+// exeSuffix 让产物名跟目标平台一致：组装器自己也可能在非 Windows 上跑。
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
 }
 
 func asm2abs(root, p string) string {
