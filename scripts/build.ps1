@@ -1,28 +1,23 @@
-# 读取 VERSION 并把版本、提交号、构建时间注入二进制。
-# 用法: pwsh -File scripts/build.ps1 [-OutDir <目录>]
+# 组装 UnionStudioNode：内核 + router 插件 → dist/
+#
+# 组装逻辑在 cmd/assemble（Go）：版本注入、插件构建、目录拼装、配置生成
+# 都在那里做完，这个脚本只负责传参，不再维护第二份编译命令。
+#
+# 用法: pwsh -File scripts/build.ps1 [-OutDir dist] [-Run]
+[CmdletBinding()]
 param(
-    [string]$OutDir = "bin"
+    [string]$OutDir = "dist",
+    [switch]$Run
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    $version = (Get-Content VERSION -Raw).Trim()
-    $commit = "none"
-    if (Test-Path .git) { $commit = (git rev-parse --short HEAD 2>$null) }
-    if (-not $commit) { $commit = "none" }
-    $buildTime = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-
-    $ldflags = "-s -w -X main.version=$version -X main.commit=$commit -X main.buildTime=$buildTime"
-    Write-Host "构建 unionstudionode $version ($commit)"
-
-    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-    go build -trimpath -ldflags $ldflags -o "$OutDir/unionstudionode.exe" ./cmd/unionstudionode
-    if ($LASTEXITCODE -ne 0) { throw "go build 失败" }
-
-    $size = [math]::Round((Get-Item "$OutDir/unionstudionode.exe").Length / 1MB, 2)
-    Write-Host "完成: $OutDir/unionstudionode.exe  ($size MB)"
+    $assembleArgs = @("run", "./cmd/assemble", "-out", $OutDir)
+    if ($Run) { $assembleArgs += "-run" }
+    & go @assembleArgs
+    if ($LASTEXITCODE -ne 0) { throw "组装失败（exit $LASTEXITCODE）" }
 }
 finally {
     Pop-Location

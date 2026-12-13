@@ -1,0 +1,8 @@
+[submodule "UnionStudio"]
+	path = UnionStudio
+	url = https://github.com/sks853/unionstudio.git
+	branch = main
+[submodule "UnionStudioPlugin"]
+	path = UnionStudioPlugin
+	url = https://github.com/sks853/unionstudio-plugin.git
+	branch = main
