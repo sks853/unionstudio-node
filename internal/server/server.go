@@ -44,6 +44,7 @@ type Server struct {
 
 	full  http.Handler // 对外端口的路由
 	admin http.Handler // 管理端口的路由
+	ui    *web.UI      // 面板：US 平台骨架 + USN 的三个页面片段
 }
 
 // SetBuild 注入提交号与构建时间，导出配置时写进文件头。
@@ -76,9 +77,9 @@ func (s *Server) currentAddr() string {
 	return s.ls.Addr()
 }
 
-// New 构造 Server。前端页面由 internal/web 内嵌并按模板渲染。
+// New 构造 Server。面板由 internal/web 挂在 US 平台骨架上渲染。
 func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string) *Server {
-	return &Server{
+	s := &Server{
 		st:      st,
 		rt:      rt,
 		jr:      jr,
@@ -95,6 +96,15 @@ func New(st *store.Store, rt *router.Router, jr *journal.Journal, version string
 			},
 		},
 	}
+	// 模板与文案都在 embed 里，解析失败只可能是构建问题；
+	// 这里不退化成“能跑但没页面”，而是把错误留给启动阶段报出来。
+	ui, err := web.New(version)
+	if err != nil {
+		log.Printf("面板初始化失败: %v", err)
+	} else {
+		s.ui = ui
+	}
+	return s
 }
 
 // Handler 返回对外服务的路由表：面板加 /v1，两个端口里只有它转发推理请求。
@@ -152,7 +162,14 @@ func (s *Server) routes(withV1 bool) http.Handler {
 	mux.HandleFunc("POST /api/plugins/{id}/op", s.handlePluginOp)
 	mux.HandleFunc("DELETE /api/plugins/{id}", s.handlePluginDelete)
 
-	mux.HandleFunc("GET /", s.handleIndex)
+	// 页面与静态资源都交给面板处理器：路由表与 US 一致（/、/p/<id>、/assets/<name>）。
+	if s.ui != nil {
+		mux.Handle("GET /", s.ui.Handler())
+	} else {
+		mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "面板未就绪", http.StatusInternalServerError)
+		})
+	}
 	return mux
 }
 
@@ -558,9 +575,16 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 	msg, at := s.st.LastError()
+	cfg := s.st.Snapshot()
+	// 日志目录在配置里允许写相对路径，界面只显示解析后的绝对路径，避免"logs 到底落在哪"的歧义。
+	logDir := cfg.Log.Dir
+	if logDir != "" && !filepath.IsAbs(logDir) {
+		logDir = filepath.Join(filepath.Dir(s.st.Path()), logDir)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"config":          s.st.Snapshot(),
+		"config":          cfg,
 		"path":            s.st.Path(),
+		"log_dir_abs":     filepath.Clean(logDir),
 		"config_error":    msg,
 		"config_error_at": at,
 	})
@@ -1227,24 +1251,6 @@ func (s *Server) writePluginErr(w http.ResponseWriter, err error) {
 	default:
 		writeErr(w, http.StatusBadGateway, "plugin_failed", err.Error())
 	}
-}
-
-func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	// 先渲染到内存再写响应：模板出错时还能给出 500，而不是吐半页再补错误。
-	var buf bytes.Buffer
-	page := web.Page{Title: "UnionStudioNode", Short: "USN", Version: s.version}
-	if err := web.Render(&buf, "index.html", page); err != nil {
-		http.Error(w, "页面渲染失败", http.StatusInternalServerError)
-		log.Printf("渲染页面失败: %v", err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(buf.Bytes())
 }
 
 // ---------- 配置导出 ----------

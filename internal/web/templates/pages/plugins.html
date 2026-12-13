@@ -1,0 +1,68 @@
+<div id="page-plugins" data-ui="product">
+    <div class="plugin-bar">
+      <div class="pbdir">
+        <span class="pblabel" data-i18n="插件目录">插件目录</span>
+        <span class="pbpath" id="pluginDir">-</span>
+      </div>
+      <div class="pbacts">
+        <span class="pbcount" id="pluginCount">-</span>
+        <button class="ghost mini" id="pluginRescanBtn" onclick="rescanPlugins()">
+          <span data-i18n="重新扫描">重新扫描</span>
+        </button>
+        <button class="primary mini" id="pluginInstallBtn" onclick="pickPluginZip()">
+          <span data-i18n="安装插件…">安装插件…</span>
+        </button>
+        <input type="file" id="pluginZipPick" class="hidden" accept=".zip" multiple onchange="installPlugins(this)" />
+      </div>
+    </div>
+
+    <section>
+      <h2>
+        <span class="title" data-i18n="插件">插件</span>
+        <span class="spacer mono" id="pluginListHint"></span>
+      </h2>
+      <div id="pluginInstallResult" class="plugin-grid hidden"></div>
+      <div id="pluginEmpty" class="empty">
+        <div data-i18n="还没有插件">还没有插件</div>
+        <div class="btnrow" style="justify-content:center;margin-top:10px">
+          <button class="primary mini" onclick="pickPluginZip()"><span data-i18n="安装插件…">安装插件…</span></button>
+        </div>
+      </div>
+      <div id="pluginCards" class="plugin-grid hidden"></div>
+    </section>
+<div id="pmodel" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pCfgTitle">
+  <div class="sheet">
+    <h3><span id="pCfgTitle" data-i18n="参数设置">参数设置</span><span class="spacer mono" id="pCfgState"></span></h3>
+    <div class="mbar"><span class="stat mono" id="pCfgMeta" style="padding:0"></span></div>
+    <div class="mlist" id="pCfgFields"></div>
+    <div class="stat" id="pCfgHint" style="padding:0 16px"></div>
+    <div class="mfoot">
+      <button data-i18n="取消" onclick="closePluginCfg()">取消</button>
+      <button class="primary" data-i18n="保存" onclick="savePluginCfg()">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="opmodal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="opTitle">
+  <div class="sheet">
+    <h3><span id="opTitle" data-i18n="自定义动作">自定义动作</span><span class="spacer mono" id="opState"></span></h3>
+    <div class="mrow">
+      <div class="wide">
+        <label data-i18n="动作名">动作名</label>
+        <input id="opName" placeholder="describe" />
+      </div>
+      <div class="wide">
+        <label data-i18n="参数（JSON，原样传给插件）">参数（JSON，原样传给插件）</label>
+        <textarea id="opJson" rows="5">{}</textarea>
+      </div>
+    </div>
+    <div class="mbar">
+      <span class="stat" style="padding:0" data-i18n="参数会原样传给插件，平台不解释其含义"></span>
+    </div>
+    <div id="opResult" class="op-result hidden"></div>
+    <div class="mfoot">
+      <button data-i18n="取消" onclick="closePluginOp()">取消</button>
+      <button class="primary" id="opRunBtn" data-i18n="运行动作" onclick="runPluginOp()">运行动作</button>
+    </div>
+  </div>
+</div>
