@@ -2,163 +2,122 @@
 
 ## 形态
 
-单个 Go 可执行文件，页面模板用 `embed` 打进二进制。没有运行时依赖，不读写数据库，唯一的外部输入是 `config.json` 与上游 HTTP 服务。
+UnionStudioNode 不是一个单体仓库，而是「内核 + 一个插件」的组合工程：两个子模块以具体提交固定在仓库里，组装器按 `VERSION` 把它们编成一份可直接运行的产品目录。
 
 ```mermaid
 flowchart LR
-  C[客户端] -->|/v1/*| S[internal/server]
-  S --> R[internal/router]
-  R -->|选定上游| S
-  S -->|转发| U[上游 OpenAI 兼容服务]
-  S -.日志.-> J[internal/journal]
-  ST[internal/store] --- R
-  ST --- J
-  W[internal/web] --- S
+  C[客户端] -->|/v1/*| G[router 插件进程 :8082]
+  G -->|按 model 选上游| U[上游 OpenAI 兼容服务]
+  B[浏览器] -->|页面与 /api| K[内核 :8083]
+  K -->|反代 /plugin/router/| G
+  K -.生命周期/端口/心跳.-> G
+  K --- CFG[(config.json)]
+  G --- GD[(data/router)]
 ```
 
-## 目录与包职责
+- 内核（`UnionStudio` 子模块）负责控制台页面、`/api/*`、配置与热加载、日志、通知、下载队列、插件管理、更新、授权、登录会话、反代。
+- router 插件（`UnionStudioPlugin` 子模块）负责 `/v1/*`：按模型选上游、并发池与排队、探活、请求日志，以及自己的页面与 `/api/*`。
+- 控制台不转发 `/v1`；网关不提供控制台页面。两者是不同进程，各有各的端口。
+
+## 目录
 
 ```
-cmd/unionstudionode/       入口：解析参数、装配依赖、启动 HTTP 服务
-internal/router/       上游选择、负载率比较、并发准入与排队
-internal/store/        配置读写、字段级合并、校验、原子落盘
-internal/server/       HTTP 路由、反向代理、管理接口、页面渲染
-internal/web/          页面模板（embed）与渲染
-internal/journal/      请求日志：按天分文件、正文截断、过期清理
-internal/listen/       HTTP 监听的生命周期：启动、运行中换地址、地址比较与端口顺延、优雅关闭
-internal/relaunch/     自重启：把自身当看护进程复用
-internal/plugin/       插件框架：清单解析、一次性进程调用、宿主回调与状态管理
+cmd/assemble/        组装器：编内核、编插件、拼目录、写配置、写溯源
+assembly.json        产品身份与默认监听（product / admin_listen / data_port / shared_dir）
+VERSION              版本号唯一来源，组装时注入内核与插件
+scripts/build.ps1    组装到 dist/（Windows）
+scripts/release.ps1  组装到 dist/windows-amd64 再压 zip
+Makefile             POSIX 上的 build / run / test / vet / fmt / clean / submodules
+UnionStudio/         内核子模块（cmd/unionstudio、cmd/usbuild、platform/*）
+UnionStudioPlugin/   插件子模块（plugins/router）
+dist/                组装产物，全部由组装器写
 ```
 
-`internal/plugin` 各文件职责：
+`dist/` 的结构：
 
-- `manifest.go`：清单结构、解析、归一化与校验（id/kind/参数键/超时夹取等）。
-- `manager.go`：目录扫描、`describe` 探测、能力门禁、启停、参数保存、安装与移除。
-- `frame.go`：请求/响应/宿主帧结构，stdout 逐行归类（最终响应、宿主调用、日志行）。
-- `host.go`：宿主回调白名单与各方法实现（日志、通知、进度、配置与凭据读取）。
-- `secret.go`：凭据字段判定、打码，参数摊成进程环境变量。
-- `runner.go`：起进程执行一次调用，stdin/stdout 管道、超时与进程回收。
-- `install.go`：zip 包读取、清单定位、解压落盘与包内上限校验。
+```
+dist/
+  bin/unionstudio.exe        内核
+  bin/usbuild.exe            插件构建工具
+  shared/plugins/router/     插件目录（清单、router.exe、页面）
+  config.json                组装器写出的配置
+  assembly.json              溯源：这次用的两个子模块提交
+  VERSION
+  data/<id>/  log/<id>/  tmp/<id>/  config/<id>.json   运行期由内核创建
+  logs/  downloads/  uploads/                          运行期由内核创建
+```
 
-依赖方向是单向的：`server` 依赖 `router`、`store`、`journal`、`listen`、`web`，`router` 只依赖 `store`，`store` 不依赖任何同项目的包。`web` 不感知业务，只负责把 `Page{Title, Version}` 渲染进模板。
+`dist/`、`bin/`、`*.exe`、`config.json`、`logs/` 都在 `.gitignore` 里，仓库根不该出现可执行文件。
 
-## 启动流程
+## 组装
 
-1. 解析参数，读 `config.json`（不存在则写出默认配置）。
-2. 建 `store`，注册变更回调，启动文件监听循环。
-3. 建 `journal`，按配置决定是否采集正文。
-4. 建 `router`，启动探活循环，立刻探活一轮。
-5. 建插件管理器：根目录取配置文件同级的 `plugins/`，后台扫描并逐个探测；配置热加载回调里调 `SyncConfig`，只有插件段（`disabled`、`values`）变化才重建，避免改端口也全量探测。
-6. 建 `server`，注入监听管理器、构建信息、重启与停止回调；`SetPlugins(pm)` 装配插件管理器，未注入时插件接口一律 501。
-7. 建两条 `listen`：控制台（`admin_listen`）用 `AdminHandler`，对外服务用 `Handler`；两者同址时把控制台顺延一个端口。
-8. 配置里的 `listen` / `admin_listen` 变了就地在运行中切过去。
-9. 等待信号或管理接口触发的退出，退出时先排空连接再关两条监听。
+`go run ./cmd/assemble -out dist`（或 `pwsh -File scripts/build.ps1`）做五件事：
 
-## 请求链路
+1. 读 `VERSION` 与 `assembly.json`；缺省填 `UnionStudioNode` / `127.0.0.1:8083` / 数据口 `8082` / `shared` / 插件 `router`，首页默认 `/plugin/router/`。
+2. 检查两个子模块都在，并核对插件清单里的 `version` 与 `VERSION` 一致——不一致直接失败，避免「产品版本」与「插件自报版本」各说各话。
+3. 清掉 `dist/bin` 与 `dist/shared/plugins/<id>`（上一轮产物），再编内核与 `usbuild`；插件由 `usbuild` 编，插件工程自己不带构建命令。
+4. 写 `dist/config.json`：产品名、首页、`admin_listen`、日志（`level: error`，没有总开关）、下载、共享目录、更新、插件选择（`port_data`）。
+5. 写 `dist/assembly.json` 与 `dist/VERSION`，记录本次用的两个子模块提交与构建时间。带 `-run` 时随后拉起内核。
 
-`/v1/*` 上的请求按顺序经过：
+`dist/` 下的运行期数据（`data/`、`logs/`、`downloads/`、`uploads/`）不在这几步的清理范围内，重跑组装不会删它们。
 
-1. 读 body，解析 `model` 字段。
-2. 向 router 取一个可用上游：筛掉未启用、排除了该模型、探活离线、额度已满的实例。
-3. 按负载率（在飞数 / 额度）排序取最低者；额度为 0 时只比在飞数。
-4. 尝试占用额度。成功就转发；全满就挂起等待，最多 `queue_timeout_sec` 秒。
-5. 等待期间任一上游释放额度，会重新比较所有候选，而不是只盯第一次选中的那台。
-6. 转发时保留客户端的 `Accept-Encoding` 与上游的 `Content-Encoding`，SSE 逐块写入并刷新。
-7. 请求体与响应体按配置写入日志，结束或断开时释放额度。
-8. 请求转入「最近请求」，记录状态码、排队耗时、首字节耗时、总耗时与字节数。
+## 运行期布局
 
-## 并发模型
+内核把一个实例的全部数据放在实例根（配置文件所在目录）下，脚本、数据与日志按用途分开，插件拿到的都是绝对路径：
 
-核心在 `internal/router`。每个（上游 × 模型）组合一个池，池里只有三个原子计数：额度、在飞数、等待数，加一个用于唤醒排队者的 channel。
-
-- 额度为 0 表示不限，`tryAcquire` 只做计数不做准入。
-- 扩容立即生效：`setCap` 直接写新额度。
-- 缩容等已有请求自然结束，不打断正在传输的响应。
-- `release` 的顺序是"先减在飞、再加锁换通道"，排队的 goroutine 必须在锁内再试一次，否则会出现"明明有空位却等到超时"的丢失唤醒。
-
-## 配置热加载
-
-一个循环盯着 `config.json` 的修改时间与内容哈希。读到新内容先校验，通过就换内存并通知各子系统（探活间隔、日志开关、最近请求开关、插件配置同步）；不通过就把文件写回上一份合法配置，记录原因并在页面上显示。插件段变化时管理器只重建对应插件并重新探测，不做全量扫描。
-
-同一份非法配置反复被拒只记一次日志，避免用户把文件放错位置时每秒刷屏。
-
-## 交换地址
-
-`internal/listen` 把「监听器 + http.Server」当一个整体对象持有，切换不退出进程：
-
-1. 先在目标地址上 `net.Listen`，失败立刻返回，旧监听完全不受影响。
-2. 成功再起一个新的 `http.Server` 接管——`Shutdown` 之后的 Server 不能再次 `Serve`，所以每次切换都新建实例。
-3. 旧 Server 在后台 `Shutdown`，给在飞请求留 5 秒排空，SSE 长连接会在这一步断开。
-
-地址比较做了归一化：`localhost:8080` 与 `127.0.0.1:8080` 视为同一个绑定目标，避免每次保存都白切一次、白断一批连接。`SameAddr`、`ShiftPort` 也在这里，后者用来在两个监听到撞时顺延端口。
-
-状态页的 `listen` 取的是监听器当前实际地址，不是配置里的字符串。配置被外部改动时，热加载回调也会顺手切一次，切不动只记日志。
-
-## 两个监听，两套 handler
-
-进程起两条监听，各有各的路由，互不代理：
-
-| 监听 | handler | 路由 |
+| 位置 | 内容 | 谁写 |
 | --- | --- | --- |
-| `admin_listen` | `Server.AdminHandler()` | 页面 + `/api/*`，`/v1/*` 落 `handleV1OnAdmin` |
-| `listen` | `Server.Handler()` | 页面 + `/api/*` + `/v1/*` |
+| `<实例>/config/<id>.json` | 插件参数的键值（凭据打码后交给界面） | 内核 |
+| `<实例>/data/<id>/` | 插件的持久数据 | 插件 |
+| `<实例>/log/<id>/` | 插件的请求级日志 | 插件 |
+| `<实例>/tmp/<id>/` | 插件的临时文件 | 插件 |
+| `<共享根>/<id>/` | 跨实例共享的数据 | 插件 |
+| `<共享根>/plugins/` | 全局插件池，只读 | 内核 |
 
-`routes(withV1 bool)` 是唯一的路由装配入口，两个 handler 只是同一次调用的两种结果——这样新增接口不会漏掉某一边，也不会让"面板端口顺带能调 `/v1`"这种漏洞悄悄回来。
+插件进程拿到的环境变量：`US_TMP_DIR`、`US_DATA_DIR`、`US_LOG_DIR`、`US_SHARED_DIR`、`US_CONFIG_FILE`、`US_PLUGINS_DIR`、`US_PRODUCT_NAME`、`US_LANG`，以及每个声明端口的 `US_PORT_<NAME>`（router 的是 `US_PORT_DATA`）。
 
-`handleV1OnAdmin` 的取舍：对外服务在跑就返回 404 `v1_not_here` 并在 `message` 里给出真实地址（让调用方自己发现调错了端口）；对外服务已关就返回 503 `service_stopped`（说明不是配错了，是关着）。
+## 进程模型
 
-### 开关对外服务
+- `kind: oneshot`：一次调用一个进程，平台发一帧、插件回一帧，进程退出；超过清单里的 `timeout_sec` 记超时，拿到最终响应后再给 2 秒自行退出的时间，超时强杀。
+- `kind: service`：内核托管生命周期。启动时注入端口与目录、读握手帧、等声明的 http 端口真的监听起来（每个最多 5 秒），之后按 `service.heartbeat_sec`（默认 15 秒）判断心跳，超时算未响应；进程退出后按策略重启，页面上的启停与重启走 `POST /api/plugins/{id}/service`。
+- 端口一律由配置里的 `port_<name>` 决定，内核在保存与启动时各检一次占用，插件只负责读，不自选端口。
+- 插件的 http 端口只绑 `127.0.0.1`：对外暴露交给 `/plugin/<id>/` 反代，反代每次请求带上控制台当前语言（`X-UnionStudio-Lang`）。
 
-- 关：`PauseService()` 只 `Stop()` 对外那一条监听器。控制台完全不参与，页面不跳转、SSE 不断。
-- 开：`ResumeService()` 按配置里的 `listen` 重新 `Start()`；地址与控制台相同时 `ShiftPort` 顺延一位，避免把面板顶掉。
-- 方向都要先应答再切换：关掉的那条连接可能正是发起请求的连接，同步做会自己等自己。实现上先写响应并 `Flush`，再等 150 毫秒异步执行。
-- 停在运行态，不写配置文件，重启进程即按配置恢复。
+## 改代码
 
-同一地址写进两处时，启动阶段让控制台顺延并记日志，而不是直接退出——用户手抄配置很容易写成一样，直接起不来会很难排查。`POST /api/config` 与 `POST /api/listen` 则是明确 400，因为在界面上改的时候应当立刻知道错了。
+两个子模块各自有独立的提交历史，主仓库只记它们的指针。
 
-## 自重启
+- 改内核：在 `UnionStudio/` 里改、测、提交；回到主仓库 `git add UnionStudio` 更新指针。
+- 改插件：在 `UnionStudioPlugin/` 里改、测、提交；同样回主仓库更新指针。
+- 两边都改了就先各提交，再一起更新两个指针。
 
-不引入外部守护：
+子模块用 `git submodule update --init --recursive --depth 1` 拉到锁定的提交；组装只认工作区里这一份，不会去拉远端最新，所以「新内核 + 旧插件」这种错配在源码层面就不成立。
 
-1. `POST /api/restart` 先返回应答。
-2. 拉起一个同可执行文件的子进程，带 `-watch-pid`、`-watch-addr`、`-watch-delay`。
-3. 父进程退出，让出端口。
-4. 子进程等到端口可以绑定、再等 5 秒，按原参数拉起新实例。
-5. 新实例确认端口起来后，看护进程自己退出。
+本地跑起来：
 
-不常驻，不留后台循环。重启不等待在飞请求——端口必须先释放，代价是正在传输的响应会断开。
-
-停止走的是另一条路：`POST /api/stop` 直接触发 `context` 取消，HTTP 服务进入 `Shutdown`，连接排空后进程结束。
-
-## 开发
-
-```sh
-go build ./...
-go vet ./...
-go test ./...
-gofmt -l .        # 应无输出
+```powershell
+go run ./cmd/assemble -run          # 组装后直接启动
+# 控制台 http://127.0.0.1:8083/    网关 http://127.0.0.1:8082/v1
 ```
 
-`internal/web` 有渲染测试，覆盖标题注入、版本注入与 HTML 转义。其余包目前没有测试，并发准入与配置合并是收益最高的补充方向。
+插件页面的直连地址是 `127.0.0.1:8082`，经控制台的反代地址是 `127.0.0.1:8083/plugin/router/`，两者等价。
 
-构建脚本 `scripts/build.ps1`（Windows）与 `Makefile`（POSIX）都从 `VERSION` 取版本号，通过 `-ldflags -X` 注入 `main.version`、`main.commit`、`main.buildTime`。
+只改插件时不必重跑组装：`usbuild -dir UnionStudioPlugin/plugins/router -out dist/shared/plugins/router` 就能把新插件放进产物，随后在页面上重启插件。`usbuild` 会先看工程里有没有 `main`：自带 `main` 的工程用它，不带的按清单 `kind` 注入入口。
 
-## 代码约定
+## 测试
 
-- 只用标准库。新增依赖要先说明理由——离线构建是这个项目的前提。
-- 配置结构的所有字段都要有 `json` 标签。新增可选字段不升配置结构版本，改名或删除要升。
-- 涉及"0 有意义"的字段用指针区分"没配"与"配成 0"，不要用零值判断。
-- 页面改动后跑一次模板渲染测试。`html/template` 会剥离 HTML、CSS、JS 注释，写模板时不要依赖注释传递信息。
-- 提交信息首行用 `release:` / `feat:` / `fix:` / `perf:` / `docs:` / `chore:` 开头，正文写清改了什么、为什么。
+```powershell
+go test ./...      # 本仓库只有组装器
+go vet ./...
+gofmt -l .
+```
 
-## 常见坑
+内核与插件的测试在各自子模块里跑：`cd UnionStudio && go test ./platform/...`、`cd UnionStudioPlugin && go test ./plugins/router/...`。插件目录本身不可单独编译，必须借 `usbuild`。
 
-**改 upstreams 时少传字段。** `POST /api/upstreams` 用指针接收，漏传 `enabled` 不会当成 `false`，但直接在结构体上赋值就会。新增字段时留意这一点。
+## 排障
 
-**页面在 2 秒轮询里重建 DOM。** 任何依赖 DOM 引用的状态都要重建后重新取，或者用事件委托。滚动位置在重绘前保存、重绘后恢复。
-
-**模板里的注释会被剥掉。** 想在页面上留说明只能写可见元素，写注释等于没写。
-
-**探活是并发执行的。** 多台上游同时探活，最多 8 路。改探活逻辑时注意 `router.mu` 的持有范围，别在锁内做网络请求。
-
-**重启会打断流式响应。** 端口必须先释放，这是设计取舍，不是 bug。
+- **组装报「版本不一致」**：插件清单的 `version` 与 `VERSION` 不同步，改一处即可。
+- **组装报「UnionStudio 子模块不存在」**：`git submodule update --init --recursive`。
+- **插件编译报 `main redeclared`**：工程里自带 `main`，同时又走了入口注入；内置 router 自带 `main`，构建器检测到就不再注入，自写插件按其中一种写。
+- **页面打不开但进程在**：控制台地址可能被改过，`/api/status` 的 `admin_listen` 是实际值。
+- **`/v1` 打不进**：网关是插件，先看 `/api/plugins` 里 router 的 `service.state` 与 `ports`，再看端口有没有被别的进程占。
