@@ -178,7 +178,8 @@ func run() error {
 	cfg := kernelConfig{
 		AdminListen: asm.AdminListen,
 		Product:     productConfig{Name: asm.Product, Landing: asm.Landing},
-		Log:         map[string]any{"enabled": false, "dir": "logs", "max_size_mb": 20, "keep_days": 7, "level": "info"},
+		// 日志没有总开关，只按级别记录：默认只留 error，error 及以上永远落盘。
+		Log:         map[string]any{"dir": "logs", "max_size_mb": 20, "keep_days": 7, "level": "error"},
 		Download:    map[string]any{"dir": "downloads", "parallel": 2},
 		SharedDir:   asm.SharedDir,
 		Update:      map[string]any{"feed_url": "", "channel": "stable", "auto_check": false, "check_interval_hours": 24},
