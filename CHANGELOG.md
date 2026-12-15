@@ -14,6 +14,57 @@
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-16
+
+组合形态收口：内核与插件升到本轮提交，组装默认配置的日志段按内核现行字段写，文档按实际挂载重写。
+
+### 变更
+
+- 子模块：`UnionStudio` 升到 `6859ab9`（0.9.29），`UnionStudioPlugin` 升到 `96ea6c2`。内核侧的插件构建不再对自带 `main` 的工程注入入口，组装时 `main redeclared` / `undefined: impl` 的失败消失。
+- 组装写出的默认配置，日志段改为 `dir` / `max_size_mb` / `keep_days` / `level: error`，去掉已不存在的总开关。
+- 控制台默认监听 `127.0.0.1:8083`，本机自用不对外；网关端口 8082 由 `port_data` 注入 router。
+
+### 文档
+
+- `docs/configuration.md` 按内核现行字段重写；`docs/usage.md` 去掉双监听与 8080 的旧口径；README 的端口与特性表对齐 8083/8082。
+- `docs/http-api.md` 按实际挂载重写：管理面在 8083、网关在 8082、插件路由前缀 `/plugin/<id>/`；删掉 `/api/upstreams`、`POST /api/listen`、`recent_enabled`、`log.enabled` 等已不存在的内容，接口清单与内核、router 插件实际注册的路由逐条对应。
+- `docs/development.md` 按组合形态重写：内核 + router 插件装配、`cmd/assemble` + `assembly.json` + `scripts/build.ps1` 出 `dist/`，删掉 standalone 时代的 `internal/*` 与双监听叙述。
+
+### 工程
+
+- 删除仓库根目录的 `assemble.exe`。组装只写 `dist/`，`Makefile` 与 `scripts/build.ps1` 都不往根目录产可执行文件。
+
+## [0.14.1] - 2026-12-14
+
+### 变更
+
+- 子模块钉到 US `b26be06` / USP `536c690`；忽略联调产生的临时目录。
+
+## [0.14.0] - 2026-12-14
+
+组装器接管产物目录，换插件只改配置。
+
+### 新增
+
+- `assembly.json` 支持 `plugin_id` 与 `landing`，插件目录按 id 取，首页默认 `/plugin/<id>/`。
+
+### 变更
+
+- 重跑组装先清 `dist/bin` 与 `dist/shared/plugins/<id>`，插件改名或产物多出旧文件都不会悄悄留到下一次运行；`dist` 下的运行期数据（`data` / `logs` / `downloads`）不动。
+- 产物后缀按目标平台取，Windows 下是 `.exe`。
+- 子模块跟随 US 0.9.1 / router 0.14.0。
+
+## [0.13.0] - 2026-12-14
+
+从 standalone 单体改为组合工程：本仓库只留组装器，业务代码与页面回到内核与插件两个子模块。
+
+### 变更
+
+- `UnionStudio` 与 `UnionStudioPlugin` 以子模块固定到具体提交，`.gitmodules` 记录远端与分支；`assembly.json` 承载产品身份与默认监听。
+- 新增 `cmd/assemble`：读 `VERSION` 与 `assembly.json`、核对插件清单版本、编内核、编 `usbuild`、用 `usbuild` 构建插件、拼目录、写 `config.json` 与溯源 `assembly.json`；插件不能自编，必须借 `usbuild`。
+- 删除 standalone 时代的 `cmd/unionstudionode`、`internal/*`（journal / listen / plugin / relaunch / router / server / store / web）、`config.example.json` 与自带页面，仓库不再自带业务源码。
+- `Makefile` 与 `scripts/*.ps1` 改为只转调 `go run ./cmd/assemble`，不再维护第二份编译命令。
+
 ## [0.12.0] - 2026-12-13
 
 设置页迁到平台统一实现：USN 只声明数据、schema 与保存端点，不再自带设置页 HTML 与保存脚本。
