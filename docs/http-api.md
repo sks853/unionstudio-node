@@ -1,302 +1,257 @@
 # 接口说明
 
-分两类：`/api/*` 是管理接口，页面用的，也可以脚本直接调；`/v1/*` 是对客户端的 OpenAI 兼容入口。
+组合工程里有两个面，分别由两个进程提供：
 
-## 通用约定
+| 面 | 谁提供 | 默认地址 | 内容 |
+| --- | --- | --- | --- |
+| 控制台 | 内核（`unionstudio.exe`） | `127.0.0.1:8083` | 页面、`/api/*`、插件反代 `/plugin/<id>/…` |
+| 网关 | router 插件（`router.exe`） | `127.0.0.1:8082` | `/v1/*`、插件自己的页面与 `/api/*` |
 
-- 请求与响应都是 JSON，`Content-Type: application/json`。
-- 管理接口不做鉴权，只应监听在回环地址或可信网络里。
-- 出错时返回非 2xx，响应体固定为：
+控制台地址来自配置 `admin_listen`；网关端口由 router 插件清单声明（`service.ports` 里的 `data`），平台把值注入 `US_PORT_DATA`，插自己在 `127.0.0.1` 上监听。控制台不转发 `/v1`，网关不提供控制台页面。
 
-```json
-{ "error": { "type": "invalid_config", "message": "listen 不是合法的 host:port" } }
-```
+插件自己的页面与管理接口两处都能到：直连 `127.0.0.1:8082`，或经控制台 `/plugin/router/…` 反代（前缀被剥掉，插件看到的仍是 `/…`）。
 
-`type` 是给程序判断的枚举，`message` 是给人看的说明。
+## 约定
 
-## 快速自检
+- 请求与响应都是 JSON（页面、日志下载、插件包上传除外）。
+- 错误体两种形状，按面区分：
+  - 控制台：`{"error":{"code":"invalid_config","message":"…"}}`，`code` 是给程序判断的枚举。
+  - 网关：`{"error":{"type":"concurrency_exhausted","message":"…"}}`。
+- 控制台开了登录（`auth.enabled`）之后：页面 302 到 `/login?next=…`；`/api/*` 与 `/plugin/*` 返回 401 `unauthorized`；`/login`、`/assets/*`、`/api/auth/*` 不拦。
+- 网关的管理接口（`/api/*`）只允许回环来源调用——控制台反代来自 `127.0.0.1`，所以面板照常可用。远程要调就填管理令牌，用 `Authorization: Bearer <token>`；`/v1/*` 不受这条限制。
+- 控制台的写接口按严格 JSON 解码，请求体里出现未知字段直接 400，避免旧前端把过期字段写进配置。
 
 ```powershell
-curl http://127.0.0.1:8081/api/status
-curl http://127.0.0.1:8080/v1/models
+curl http://127.0.0.1:8083/api/status      # 控制台
+curl http://127.0.0.1:8082/v1/models       # 网关
 ```
 
-两个地址分工不同：`8081` 是控制台（管理接口与页面，常驻），`8080` 是对外服务（`/v1` 与页面，可开关）。下文示例沿用这一对地址，实际以配置文件里的 `admin_listen`、`listen` 为准。
+## 控制台（内核）
 
-## 管理接口
+### 页面与静态资源
 
-| 方法与路径 | 用途 |
+| 方法与路径 | 说明 |
 | --- | --- |
-| `GET /api/status` | 状态快照：上游、聚合模型、在飞请求、最近请求、运行时长 |
-| `GET /api/events` | SSE 事件流，首帧立即下发，之后按周期推送 |
-| `GET /api/config` | 读取完整配置 |
-| `POST /api/config` | 部分更新并立即落盘，只改请求里出现的字段 |
-| `GET /api/config/export` | 导出配置为文件下载 |
-| `POST /api/config/import` | 导入配置，整体替换并立即重新探活 |
-| `GET /api/upstreams` | 列出上游（含运行态） |
-| `POST /api/upstreams` | 新增或更新上游，按字段合并 |
-| `DELETE /api/upstreams/{id}` | 删除上游，同时清理运行态与并发池 |
-| `POST /api/upstreams/{id}/probe` | 立即探活一次 |
-| `POST /api/probe-models` | 按地址与密钥预览模型列表，不落配置 |
-| `GET /api/plugins` | 列出全部插件（含运行态） |
-| `POST /api/plugins/rescan` | 重新扫描插件目录并逐个探测 |
-| `POST /api/plugins/install` | 安装或升级插件包（multipart 上传，可多文件） |
-| `POST /api/plugins/{id}/toggle` | 启用或停用插件 |
-| `POST /api/plugins/{id}/config` | 保存插件参数 |
-| `POST /api/plugins/{id}/op` | 试运行一个插件动作（自定义动作入口） |
-| `DELETE /api/plugins/{id}` | 移除插件并删除目录 |
-| `POST /api/listen` | 换对外服务地址，或关掉 / 打开对外服务 |
-| `POST /api/restart` | 先应答再重启 |
-| `POST /api/stop` | 先应答再停止进程 |
+| `GET /` | 概览页 |
+| `GET /p/{id}` | 内置页：`logs` / `settings` / `plugins` |
+| `GET /login` | 登录页；未启用登录时跳回首页 |
+| `GET /assets/{name}` | 内置样式与脚本 |
+| `/plugin/{id}/…` | 反代到插件的 http 端口，见下文 |
 
-### `GET /api/status`
+### 状态与事件
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/status` | 运行态快照 |
+| `GET /api/events` | SSE：状态变化时推 `data:`，没变化时推 `: ping` 心跳，2 秒一轮 |
+| `GET /api/capabilities` | 宿主协议版本与真正注册了的宿主方法表 |
+| `GET /api/protected` | 受保护插件清单：`{compiled[], pins[], rejected[]}` |
+
+`GET /api/status` 的字段：
 
 ```json
 {
-  "version": "0.7.6",
-  "listen": "127.0.0.1:8080",
+  "name": "UnionStudioNode",
+  "version": "0.14.2",
+  "commit": "96793d9",
+  "built": "2026-12-16T02:08:19Z",
   "uptime_sec": 128,
-  "requests_total": 0,
-  "requests_done": 0,
-  "recent_enabled": true,
-  "recent_limit": 0,
-  "upstreams": [],
-  "models": [],
-  "inflight": [],
-  "recent": [],
-  "log": { "enabled": false, "dir": "logs", "written": 0, "dropped": 0, "bytes": 0 },
-  "config_path": "config.json",
-  "config_error": "",
-  "config_error_at": "0001-01-01T00:00:00Z",
-  "listening": true,
-  "admin_listen": "127.0.0.1:8081",
-  "admin_listening": true
+  "config_path": "D:\\…\\dist\\config.json",
+  "instance_root": "D:\\…\\dist",
+  "shared_dir": "D:\\…\\dist\\shared",
+  "log_root": "D:\\…\\dist\\logs",
+  "log_level": "error",
+  "admin_listen": "127.0.0.1:8083",
+  "modules": [],
+  "plugins": { "total": 1, "enabled": 1, "protected": 1, "failed": 0, "root": "…\\dist\\shared\\plugins" },
+  "landing": { "plugin": "router", "ready": true },
+  "downloads": { "total": 0, "running": 0, "…": "…" },
+  "protected": { "…": "…" },
+  "notifications": { "total": 0, "unread": 0, "error": 0, "warn": 0 },
+  "warning": ""
 }
 ```
 
-几处容易读错的字段：
+- `log_root` 是解析后的绝对路径，`log_level` 取日志管理器当前级别（热更新后立即反映）。
+- `plugins.failed` 统计「有错误」或「启用了但没加载成功」的插件。
+- `landing.ready` 为假时首页指向的插件不可用，侧栏那一项据此置灰。
+- `warning` 非空是启动或运行期的整体告警原文。
 
-- `upstreams[].healthy` 是探活结果，`last_error` 是最近一次失败原因，`latency_ms` 是探活耗时。
-- `upstreams[].lost_models` 是配置里指向过、但上游当前不再提供的模型。
-- `models[].routes` 是这个模型在每台上游上的并发额度与在飞数。
-- `inflight` 只含进行中的请求，`recent` 只含已完成的，两者都不进磁盘。
-- `config_error` 非空表示上次读文件时校验失败、配置已回滚，内容就是拒绝原因。
-- `listen` 与 `listening` 说的是对外服务：关掉开关后 `listen` 是空串、`listening` 为 `false`。
-- `admin_listen` 与 `admin_listening` 说的是控制台，常驻，不受开关影响。这四项都只反映运行态，不进配置文件。
+### 配置
 
-### `GET /api/events`
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/config` | 完整配置，账号段打码 |
+| `POST /api/config` | 整份替换并落盘；`auth` 段沿用本机已有值，未知字段 400 |
+| `GET /api/config/export` | 附件下载，`unionstudio-<版本>-config-<时间戳>.json` |
+| `POST /api/config/import` | 整体替换：导出文件或裸配置 |
+| `POST /api/restart` | 回 `{ok:true}` 后 150 毫秒重启 |
+| `POST /api/stop` | 回 `{ok:true}` 后 150 毫秒退出 |
 
-`text/event-stream`。连接建立后立刻推一帧，之后每 2 秒推一次状态快照，内容与 `/api/status` 相同。客户端断开即停止推送。
+`POST /api/config` 成功返回 `{"ok":true}`；受保护插件的 `disabled` 会被强制改回并出现在 `ignored` 数组里。配置非法返回 400 `config_invalid`，`message` 指出是哪一项。
 
-### `GET /api/config`
+`POST /api/config/import` 的失败情形：
 
-```json
-{ "path": "config.json", "config": { "...": "完整配置" } }
-```
-
-### `POST /api/config`
-
-只改请求里出现的字段，其余保持原样。字段用指针接收，所以"传了 0"和"没传"是两件事。
-
-```json
-{ "listen": "127.0.0.1:8081", "queue_timeout_sec": 60 }
-```
-
-支持 `listen`、`admin_listen`、`queue_timeout_sec`、`probe_interval_sec`、`log.*`、`recent.*`。
-
-`listen` 与 `admin_listen` 都是热生效的：请求里带了新地址就先切监听，切成功才落盘，失败返回 409（`listen_failed` / `admin_listen_failed`），配置与旧监听保持原样。两者不能是同一个地址，同址直接返回 400 `invalid_config`。响应里的 `listen`、`admin_listen` 是切完之后实际绑定的地址，`restart_required` 恒为 `false`。
-
-对外服务已经关掉时改 `listen` 只写配置、不会顺手把它打开；改 `admin_listen` 则会立刻换面板端口，调用方要改用新地址。
-
-```json
-{ "ok": true, "listen": "127.0.0.1:8080", "admin_listen": "127.0.0.1:8081", "restart_required": false }
-```
-
-显式传空字符串或 0 会被拒绝，而不是悄悄换成默认值。
-
-### `POST /api/listen`
-
-三件事共用这个入口：换地址、关掉对外服务、重新打开对外服务。三者都不影响控制台，进程也不退出。
-
-**换地址**
-
-```json
-{ "listen": "127.0.0.1:8090" }
-```
-
-```json
-{ "ok": true, "listen": "127.0.0.1:8090", "previous": "127.0.0.1:8080" }
-```
-
-顺序是先在新地址上起监听、成功后再写配置文件。新地址绑不上（端口被占、地址不可用）时返回 409 `listen_failed`，旧监听与配置都不动。`listen` 为空返回 400 `invalid_listen`；和控制台地址相同则直接 400 `invalid_listen`，因为两个监听必须分开。切到新地址后旧地址上的页面就失效了，要用新地址访问。
-
-对外服务处于关闭状态时发这个请求，只会把地址写进配置（应答 `{ "ok": true, "listen": "", "saved": "127.0.0.1:8090", "listening": false }`），开关仍然是关的，下次打开时用这个新地址。
-
-**关闭对外服务**
-
-```json
-{ "on": false }
-```
-
-```json
-{ "ok": true, "listening": false, "admin_listen": "127.0.0.1:8081" }
-```
-
-只关对外服务那一条监听，控制台照常在线，页面不会跳走。配置不动，所以重启进程会按配置恢复。应答先返回、关闭随后完成（约 150 毫秒后），所以刚拿到应答时原地址可能还在收尾。
-
-**重新打开**
-
-```json
-{ "on": true }
-```
-
-```json
-{ "ok": true, "listen": "127.0.0.1:8080", "listening": true }
-```
-
-按配置文件里的 `listen` 重新监听；如果那个地址恰好和控制台撞了，会顺延一个端口，避免把控制台顶掉。本来就在监听时再发一次只回当前地址，不产生动作。起不来返回 409 `listen_failed`。
-
-### `GET /api/config/export`
-
-返回附件下载，文件名形如 `unionstudionode-0.7.6-config-20261211-152030.json`。内容见[配置说明](configuration.md#导入导出)。`_export.listen` 与 `_export.admin_listen` 是导出那一刻实际在用的两个地址。
-
-### `POST /api/config/import`
-
-请求体是导出文件的原始内容（带 `_export` 信封），或一份裸配置。
-
-```json
-{ "ok": true, "upstreams": 0, "listen": "127.0.0.1:8080", "admin_listen": "127.0.0.1:8081", "need_restart": false }
-```
-
-导入的 `listen` 与当前不同时会顺带切过去；`admin_listen` 不同则换控制台端口。`need_restart` 只在这类切换失败时为 `true`，此时进程仍留在原地址。对外服务本来就关着时，导入只写地址、不把它打开。
-
-失败情形：
-
-| 状态码 | `type` | 原因 |
+| 状态码 | `code` | 原因 |
 | --- | --- | --- |
-| 400 | `bad_json` | 不是合法 JSON，或既没有 `config` 段也不是一份配置 |
-| 400 | `wrong_product` | 文件来自其他产品 |
-| 400 | `schema_too_new` | 配置结构版本高于当前支持的版本 |
-| 400 | `invalid_config` | 字段取值非法，`message` 指出是哪一项 |
+| 400 | `bad_json` | 不是合法 JSON，或没有 `config` 段 |
+| 400 | `wrong_product` | `export.product_id` 不是本产品 |
+| 400 | `config_invalid` | 字段取值非法，`message` 指明 |
 
-任何失败都不会改动磁盘文件，内存里的配置也保持不变。
+失败不改磁盘、也不改内存。`schema` 只作记录，不据此拦截。
 
-### 上游
-
-`GET /api/upstreams` 返回 `{ "upstreams": [...], "path": "config.json" }`，每项是配置字段加运行态（`healthy`、`models`、`latency_ms`、`last_error`、`last_probe`、`inflight`）。
-
-`POST /api/upstreams` 新建或更新。`id` 必填，其余字段只覆盖传了的：
-
-```json
-{
-  "id": "a",
-  "name": "实例 A",
-  "base_url": "http://another-host:8000/v1",
-  "api_key": "",
-  "concurrency": 0,
-  "disabled_models": [],
-  "enabled": true
-}
-```
-
-`api_key` 传空表示沿用原值——编辑时页面不回显密钥，空值不能当成"清空密钥"。要真正清空，传一个空格以外的显式值并在页面上另行处理。`disabled_models` 传了就整体覆盖，空数组表示全部恢复。
-
-返回 `{ "ok": true, "id": "a" }`，随后异步触发一次探活。
-
-`DELETE /api/upstreams/{id}` 返回 `{ "ok": true, "id": "a" }`，同时清掉该上游的运行态与并发池。
-
-`POST /api/upstreams/{id}/probe` 同步探活，返回该上游的最新运行态；上游不存在返回 404。
-
-`POST /api/probe-models` 只探不存，用于新建上游时预览模型列表：
-
-```json
-{ "base_url": "http://another-host:8000/v1", "api_key": "" }
-```
-
-返回 `{ "models": ["m1", "m2"] }`；拉取失败返回 502 `probe_failed`。
+重启与停止：进程没注入对应能力时返回 409 `no_restart` / `no_stop`。
 
 ### 插件
 
-除安装接口外，请求与响应都是 JSON。各写操作的成功响应都带整份插件列表，界面做完动作直接重绘，不必再补一次 `GET /api/plugins`。
-
-统一载荷：
-
-```json
-{
-  "dir": "plugins",
-  "plugins": [
-    {
-      "id": "some-source",
-      "name": "示例来源",
-      "version": "0.1.0",
-      "description": "一句话说明",
-      "kind": "repo-source",
-      "container": "hub",
-      "ui_mode": "declarative",
-      "ui_layout": "hub",
-      "enabled": true,
-      "loaded": true,
-      "capable": ["search", "files"],
-      "offline": false,
-      "offline_msg": "",
-      "error": "",
-      "entry": "plugin.bin",
-      "dir": "plugins/some-source",
-      "timeout_sec": 30,
-      "checked_at": "2026-12-12T08:00:00Z",
-      "fields": [],
-      "notices": [],
-      "progress": null
-    }
-  ]
-}
-```
-
-`plugins[]` 每项字段：`id`、`name`、`version`、`description`、`kind`、`container`、`ui_mode`、`ui_layout`、`enabled`、`loaded`、`capable`、`offline`、`offline_msg`、`error`、`entry`、`dir`、`timeout_sec`、`checked_at`、`fields`（参数声明加当前值，凭据类只给末四位）、`notices`、`progress`。
-
-| 方法与路径 | 请求体 | 成功响应 |
+| 方法与路径 | 请求 | 说明 |
 | --- | --- | --- |
-| `GET /api/plugins` | 无 | 200，统一载荷 `{dir, plugins[]}` |
-| `POST /api/plugins/rescan` | 无 | 200，`{ok: true, dir, plugins[]}` |
-| `POST /api/plugins/install` | `multipart/form-data`，字段名 `file`，可多个文件 | 200，`{ok: true, results[], dir, plugins[]}` |
-| `POST /api/plugins/{id}/toggle` | `{ "disabled": false }`，bool 必填 | 200，`{ok: true, id, enabled, dir, plugins[]}` |
-| `POST /api/plugins/{id}/config` | `{ "values": { "key": "value" } }`，字符串键值 | 200，`{ok: true, id, dir, plugins[]}` |
-| `POST /api/plugins/{id}/op` | `{ "op": "动作名", ... }`，固定字段 `query`/`page`/`size`/`repo`/`file`/`owner`，其余原样进 `args` | 200，`{ok: true, data}`；插件给了 `data` 就回 `data`，否则回整份响应 |
-| `DELETE /api/plugins/{id}` | 无 | 200，`{ok: true, id, dir, plugins[]}` |
+| `GET /api/plugins` | 无 | `{root, items[]}` |
+| `POST /api/plugins/rescan` | 无 | 重新扫描并探测，回 `{ok, items[]}`，上限 90 秒 |
+| `POST /api/plugins/install` | `multipart/form-data`，字段 `file`（`.usp`） | 装或升级，回安装结果 |
+| `POST /api/plugins/install-path` | `{"path":"D:\\…\\x.usp"}` | 从本机路径安装，不经过上传 |
+| `POST /api/plugins/{id}/upgrade` | `multipart/form-data`，字段 `file` | 用包升级，失败整体回滚 |
+| `POST /api/plugins/{id}/toggle` | `{"enabled":true}` | 启停 |
+| `POST /api/plugins/{id}/config` | `{"values":{"port_data":"8082"}}` | 保存参数，回 `{ok, plugin}` |
+| `POST /api/plugins/{id}/op` | `{"op":"动作名", …}` | 调一次性插件；先过授权 |
+| `POST /api/plugins/{id}/service` | `{"action":"start\|stop\|restart"}` | 常驻插件启停，回 `ServiceStatus` |
+| `DELETE /api/plugins/{id}` | 无 | 卸载并删目录 |
 
-安装接口 `results[]` 每项：`file`（上传文件名，仅展示）、`ok`、`error`（失败原因）、`id`、`name`、`version`；某个包失败只影响它自己。上传体积上限 512 MiB；不是合法表单、没收到文件返回 400。
+`items[]` 每项字段（来自插件清单加运行态）：`id`、`name`、`version`、`description`、`kind`、`container`、`ui_mode`、`ui_layout`、`enabled`、`loaded`、`capable`、`offline`、`offline_msg`、`error`、`entry`、`dir`、`timeout_sec`、`checked_at`、`fields`（声明加当前值，凭据只给末四位）、`protected`、`protected_note`、`license_required`、`license_features`、`protocol_version`、`mode`、`service`（只有常驻插件有）、`mounts`、`shared`、`instance`、`notices`、`progress`。
 
-错误状态码：
+`service` 是常驻插件的运行态：`state`、`pid`、`started_at`、`uptime_sec`、`restarts`、`last_error`、`last_heartbeat`、`healthy`、`connections`、`jobs`、`ports`。
 
-| 状态码 | `type` | 语义 |
+错误映射：
+
+| 状态码 | `code` | 语义 |
 | --- | --- | --- |
-| 400 | `bad_request` / `bad_form` / `no_file` / `bad_json` | 请求本身不合法：缺 `op`、参数无法序列化、未声明该能力、表单解析失败、没收到文件、不是合法 JSON |
-| 404 | `plugin_not_found` | 没有这个插件 |
-| 409 | `plugin_not_loaded` | 插件未加载：清单不可用、已停用、探测失败或未探测；容器形态之外的不可调用情形也走这里 |
-| 501 | `plugin_no_process` / `plugins_unsupported` | `kind=repo-container` 不起进程，不接受动作；或当前进程未注入插件管理器 |
-| 502 | `plugin_failed` | 插件进程没给出可用响应，或响应 `ok=false`；`message` 带插件返回的错误说明 |
+| 400 | `bad_json` / `bad_params` / `missing_enabled` | 请求不合法 |
+| 403 | `protected` | 受保护插件，不可启停或卸载 |
+| 403 | `license_required` | 未授权，响应体另带 `license` |
+| 404 | `unknown_plugin` | 没有这个插件 |
+| 409 | `not_available` | 能力不匹配、未加载或容器形态不接受动作 |
+| 501 | `plugins_off` | 本次装配没有插件管理器 |
+| 500 | `plugin_failed` | 插件进程没给出可用响应 |
 
-### 重启与停止
+### 下载队列
 
-`POST /api/restart` 返回 `{ "ok": true, "inflight": 0, "delay_sec": 5 }`，随后拉起看护进程、父进程退出。连点只有第一次生效，第二次返回 409 `already_restarting`。重启后的新实例仍用当前实际监听地址，页面上换过的端口也算数。
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/downloads` | `{root, items[]}` |
+| `POST /api/downloads` | `{url, dest, name, sha256, size}`，回任务对象 |
+| `POST /api/downloads/{id}/cancel` | 取消，409 `cancel_failed` |
+| `DELETE /api/downloads/{id}` | 移除记录；`?file=1` 连文件一起删 |
 
-只是改端口不需要重启，用 `POST /api/listen`。
+### 日志与通知
 
-`POST /api/stop` 返回 `{ "ok": true, "inflight": 0 }`，随后进程按正常退出路径结束。两者都是先回响应再动作，避免浏览器只看到连接被重置。
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/logs` | 视图：`dir`、`level`、`max_size_mb`、`keep_days`、`ring`、`source`、`file`、`truncated`、`comps[]`、`files[]`、`entries[]` |
+| `POST /api/logs/clear` | 清空日志文件 |
+| `GET /api/notifications` | `?unread=1`、`?level=`、`?limit=`；回 `{items, total, unread, error, warn, limit}` |
+| `POST /api/notifications/read` | 全部标记已读，回 `changed` |
+| `POST /api/notifications/{id}/read` | 单条已读，回 `unread` |
+| `DELETE /api/notifications/{id}` | 删除单条 |
+| `POST /api/notifications/clear` | 清空，回 `removed` |
 
-## 推理接口
+`GET /api/logs` 的查询参数：`limit`（默认 200，最多 2000）、`level`（`debug`/`info`/`warn`/`error`，空或非法时回落当前级别）、`comp`（组件名）、`file`（读历史文件，只接受本目录下的合法日志名，否则 400 `bad_file`）。没装配日志管理器时 501 `logs_off`。
+
+### 账号
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/auth` | `{enabled, user, has_password, session_ttl_sec}` |
+| `POST /api/auth` | `{enabled, user, password, session_ttl_sec}`；`password` 为空表示不改 |
+| `POST /api/auth/login` | `{user, password}`，成功下发会话 cookie；未启用登录时直接回 `{ok, enabled:false}` |
+| `POST /api/auth/logout` | 清会话 |
+| `GET /api/auth/me` | `{enabled, authed, user}`，未登录也是 200 |
+
+密码至少 6 位，不足返回 400 `weak_password`；登录失败 401 `bad_credentials`。
+
+### 授权
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/licenses` | `{items[], file, enabled}`；每项是授权状态加插件 `name`/`version` |
+| `POST /api/licenses/{id}` | 填授权码 |
+| `DELETE /api/licenses/{id}` | 清除授权码 |
+
+状态字段：`id`、`kind`、`required`、`authorized`、`reason`、`expires`、`holder`、`features`、`missing`。
+
+### 本机文件
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/fs` | 列目录：`path`、`mode=file\|dir\|both`、`ext=zip,7z`、`hidden=1`、`limit`（≤20000） |
+| `POST /api/fs/op` | `{op, path, name, to, scope}`；给了 `scope` 就只允许落在该目录下 |
+| `POST /api/fs/upload` | multipart 字段 `files`，单个上限 2 GiB，落到 `<实例>/uploads/<日期-时分-随机>/<原名>` |
+
+### 更新
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /api/update` | 当前快照，界面轮询它画进度 |
+| `POST /api/update/check` | 拉清单；源不可用时 409 `check_failed`，同时回 `state` |
+| `POST /api/update/download` | `{version?}`，交下载队列 |
+| `POST /api/update/verify` | `{version?}`，校验大小、sha256 与签名 |
+| `POST /api/update/apply` | `{version?}`，替换可执行文件后重启，回 `{ok, restarting:true}` |
+| `POST /api/update/cancel` | 取消安装包下载 |
+
+没配置更新源时统一 409 `not_available`。
+
+## 反代 `/plugin/<id>/`
+
+`/plugin/router/…` 转给该插件的 http 端口，`/plugin/router` 前缀被剥掉，插件看到的是 `/…`。每次请求带控制台当前语言（请求头 `X-UnionStudio-Lang`）。
+
+| 状态码 | `code` | 情形 |
+| --- | --- | --- |
+| 403 | `license_required` | 插件未授权 |
+| 404 | `not_found` | 路径里没有插件 id |
+| 502 | `plugin_down` | 插件没在运行或没有 http 端口 |
+
+## 网关（router 插件）
+
+插件自己的接口在 8082 上，同样可以从 `/plugin/router/…` 调到。
+
+### 管理接口
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /` | 插件页面 |
+| `GET /api/status` | 运行态：`{gateway, product, version, listen, config_path, config_error, config_at, log}` |
+| `GET /api/settings` | 运行参数 |
+| `POST /api/settings` | 保存运行参数 |
+| `GET /api/upstreams` | `{upstreams[], path}`，密钥换成 `api_key_set` |
+| `POST /api/upstreams` | 新建或按字段合并，回 `{ok, id}`，随后严格探活一次 |
+| `DELETE /api/upstreams/{id}` | 删除并清运行态与并发池 |
+| `POST /api/upstreams/{id}/probe` | 立即探活，回该上游的运行态 |
+| `POST /api/probe-models` | `{base_url, api_key}`，只探不存，回 `{models[]}`；失败 502 `probe_failed` |
+
+`GET /api/status` 的 `gateway` 段：`version`、`listen`、`uptime_sec`、`requests_total`、`requests_done`、`recent_enabled`、`recent_limit`、`upstreams[]`、`models[]`、`inflight[]`、`recent[]`。
+
+- `upstreams[]`：配置字段加 `healthy`、`models`、`lost_models`（配置过但上游当前不再提供）、`inflight`（按模型的在飞数）、`last_error`、`latency_ms`、`api_key_set`。
+- `models[]`：`id`、`concurrency`（各上游额度之和，0 表示不限）、`inflight`、`routes[]`。
+- `inflight[]` 只含进行中的请求，`recent[]` 只含已完成的，两者都不进磁盘。
+- `log` 段：`enabled`、`dir`、`file`、`max_body_bytes`、`keep_days`、`written`、`dropped`、`bytes`。
+
+`GET /api/settings` 的字段：`bind`、`admin_token_set`、`queue_timeout_sec`、`log_enabled`、`log_max_body_bytes`、`log_keep_days`、`recent_limit`、`config_path`。`recent_limit` 为 0 时显示真正生效的默认条数（200）。
+
+`POST /api/settings` 只改请求里出现的字段：`bind`、`admin_token`（空串表示保持原令牌）、`clear_admin_token`（显式清空）、`queue_timeout_sec`、`log_enabled`、`log_max_body_bytes`、`log_keep_days`、`recent_limit`。
+
+`POST /api/upstreams` 的字段：`id`（必填）、`name`、`base_url`、`api_key`、`clear_api_key`、`concurrency`（0..64，0 表示不限）、`model_concurrency`（按模型的额度）、`disabled_models`（整体覆盖）、`timeout_sec`、`enabled`。`api_key` 传空串表示沿用原值，要清空用 `clear_api_key`。
+
+这些管理接口按来源限权：回环直接放行；非回环来源没配管理令牌时 403 `admin_forbidden`，令牌不对时 401 `admin_token_required`。
+
+### 数据面
 
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /v1/models` | 聚合模型清单 |
-| `GET /v1/models/{id}` | 单模型详情 |
-| `POST /v1/chat/completions` | 原样转发 |
-| `POST /v1/completions` | 原样转发 |
-| `POST /v1/responses` | 原样转发 |
-| `POST /v1/embeddings` | 原样转发 |
-| `GET` 其他 `/v1/*` | 原样转发 |
+| `GET /v1/models/{id}` | 单模型详情，另带 `x_union`（各上游额度与在飞数） |
+| `ANY /v1/…` | 按 `model` 选上游、排队、原样转发 |
+| `OPTIONS /v1/…` | CORS 预检，允许 `Authorization` 与 `Content-Type` |
 
-### `GET /v1/models`
+`GET /v1/models` 的形状：
 
 ```json
 {
@@ -315,38 +270,31 @@ curl http://127.0.0.1:8080/v1/models
 }
 ```
 
-`x_union_*` 是扩展字段，标准 OpenAI 客户端会忽略它们。`x_union_concurrency` 为 0 表示不限；`x_union_upstreams` 是能提供这个模型的上游 ID。
+`x_union_*` 是扩展字段，标准 OpenAI 客户端会忽略。
 
-### `GET /v1/models/{id}`
-
-同上，另加一个 `x_union` 对象，内含每个上游的并发额度与在飞数。模型不存在返回 404。
-
-### 转发
-
-`/v1` 下的其他请求按 `model` 字段选上游，原样转发：路径不变、请求体不变、请求头除 hop-by-hop 之外都保留。流式响应逐块转发并立即刷新，不攒包。上游返回什么状态码就回什么状态码。
-
-网关不校验客户端的 API Key。
-
-### 控制台端口上的 `/v1`
-
-控制台只提供页面与 `/api`，不转发推理请求。往控制台地址发 `/v1/*` 会得到：
+转发规则：从请求体里取 `model`（GET 等没有正文的请求可用 `?model=`）。路径不变、请求体不变、请求头除 hop-by-hop 与 `Host` 之外都保留，`Authorization` 换成上游密钥；流式响应逐块转发并立即刷新。网关不校验客户端 API Key——鉴权由部署方在自己前面那层做。
 
 | 状态码 | `type` | 情形 |
 | --- | --- | --- |
-| 404 | `v1_not_here` | 对外服务在跑，`message` 里给出应当调用的地址 |
-| 503 | `service_stopped` | 对外服务已关，面板仍然可用 |
+| 400 | `missing_model` | 请求里取不到 `model` |
+| 400 | `bad_path` | 路径映射不到上游 |
+| 413 | `body_too_large` | 请求体超过 128 MiB |
+| 429 | `concurrency_exhausted` | 该模型所有上游并发在 `queue_timeout_sec` 内没空出（默认 30 秒） |
+| 503 | `no_upstream` | 没有上游能提供该模型 |
+| 502 | `upstream_failed` | 上游连不上或返回不可用 |
 
-这样做是为了让"关掉"真的是关掉：只有控制台那条监听还活着，`/v1` 请求打不进来。
-
-## 错误码
+## 错误码汇总
 
 | 状态码 | 场景 |
 | --- | --- |
-| 400 | 配置非法，响应里指出具体字段；对外服务与控制台同址也走这里 |
-| 404 | 模型或上游不存在；控制台端口上的 `/v1`（`v1_not_here`） |
-| 409 | 重启已经在进行中，或新监听地址绑不上（`listen_failed` / `admin_listen_failed`） |
-| 413 | 请求体超过 128 MiB |
-| 429 | 并发排队超时，`type` 为 `concurrency_exhausted` |
-| 501 | 当前进程没注入重启/停止/监听控制；或插件为容器形态、未注入插件管理器（`plugin_no_process` / `plugins_unsupported`） |
-| 502 | 上游不可用或探活失败；插件调用失败或插件返回 `ok=false`（`plugin_failed`） |
-| 503 | 控制台端口上的 `/v1` 且对外服务已关（`service_stopped`） |
+| 400 | 字段非法、未知字段、正文不是 JSON |
+| 401 | 控制台未登录（`unauthorized`）；网关管理令牌不对（`admin_token_required`） |
+| 403 | 受保护插件、未授权插件；网关非回环来源且没配令牌 |
+| 404 | 插件、模型、上游、通知不存在 |
+| 409 | 重启已在进行、能力未装配、更新源不可用、并发状态不允许 |
+| 413 | 请求体超过上限 |
+| 429 | 网关并发排队超时 |
+| 500 | 服务端自身出错；`plugin_failed` 也走这里 |
+| 501 | 本次装配没装插件管理器、日志管理器、登录模块或授权模块 |
+| 502 | 插件没在运行、上游不可用、探活失败 |
+| 503 | 网关没有可提供该模型的上游 |
