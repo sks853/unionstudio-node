@@ -37,6 +37,10 @@ type assembly struct {
 	// 两者都从配置读，换插件只改 assembly.json，不改组装器。
 	PluginID string `json:"plugin_id"`
 	Landing  string `json:"landing"`
+	// Tab 与 Icon 是浏览器标签上的产品名与图标：写进内核配置的 product 段，
+	// 内核照抄，组合工程换图标只改 assembly.json。
+	Tab  string `json:"tab"`
+	Icon string `json:"icon"`
 }
 
 // kernelConfig 写出给内核的配置。字段与 platform/config 一一对应，
@@ -54,6 +58,8 @@ type kernelConfig struct {
 type productConfig struct {
 	Name    string `json:"name,omitempty"`
 	Landing string `json:"landing,omitempty"`
+	Tab     string `json:"tab,omitempty"`
+	Icon    string `json:"icon,omitempty"`
 }
 
 type pluginSelection struct {
@@ -179,7 +185,7 @@ func run() error {
 	// 4. 配置：产品名、首页、监听、插件选择一次写全，不再手工改。
 	cfg := kernelConfig{
 		AdminListen: asm.AdminListen,
-		Product:     productConfig{Name: asm.Product, Landing: asm.Landing},
+		Product:     productConfig{Name: asm.Product, Landing: asm.Landing, Tab: asm.Tab, Icon: asm.Icon},
 		// 日志没有总开关，只按级别记录：默认只留 error，error 及以上永远落盘。
 		Log:       map[string]any{"dir": "logs", "max_size_mb": 20, "keep_days": 7, "level": "error"},
 		Download:  map[string]any{"dir": "downloads", "parallel": 2},

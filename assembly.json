@@ -2,5 +2,7 @@
   "product": "UnionStudioNode",
   "admin_listen": "127.0.0.1:8083",
   "data_port": 8082,
-  "shared_dir": "shared"
+  "shared_dir": "shared",
+  "tab": "UnionStudioNode",
+  "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzEyYjk4MSIvPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIyLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTkgMTJoMTFNMTYgOGw0IDQtNCA0Ii8+PHBhdGggZD0iTTIzIDIwSDEyTTE2IDE2bC00IDQgNCA0Ii8+PC9nPjwvc3ZnPg=="
 }
