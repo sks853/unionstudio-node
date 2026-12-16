@@ -39,7 +39,7 @@
 | `config` | 参数面板字段；`values` 存在 `config.json` 的 `plugins[]` 里 |
 | `service.ports` | 常驻插件声明的端口，值由内核注入环境变量 `US_PORT_<NAME 大写>` |
 
-清单全部字段、帧格式、错误码、能力协商以 `UnionStudio/docs/plugin-api.md` 为唯一来源，这里不复制协议正文。
+清单全部字段、帧格式、错误码、能力协商以[插件协议](../UnionStudio/docs/plugin-api.md)为唯一来源，这里不复制协议正文。
 
 ## 安装与放置
 
