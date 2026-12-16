@@ -155,6 +155,11 @@ func run() error {
 	usCommit := gitRev(usDir)
 	uspCommit := gitRev(uspDir)
 	fmt.Printf("组装 UnionStudioNode %s\n  US  %s\n  USP %s\n", ver, usCommit, uspCommit)
+	// 子模块钉的是某个提交，落后了也不该拦住组装（发行版可能就要钉着），
+	// 但必须当场说出来：不然「组装出来还是老内核」要等到出问题才发现。
+	if peer, head := kernelLag(root, usDir); peer != "" {
+		fmt.Printf("  提示：内核停在 %s，%s 已经到 %s；要跟最新就 fetch 后 checkout 再组装\n", usCommit, peer, head)
+	}
 
 	// 1. 内核：版本与提交号注入二进制，状态页与接口都能溯源。
 	kernel := filepath.Join(binDir, "unionstudio"+exeSuffix())
@@ -293,6 +298,24 @@ func gitRev(dir string) string {
 		return "unknown"
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// kernelLag 在本地另有一份内核仓库（默认同级目录 UnionStudio）时，看子模块是不是
+// 停在了它的旧提交上。返回那份仓库的路径与新提交；不落后或者根本没这份仓库时返回空。
+func kernelLag(root, usDir string) (string, string) {
+	peer := filepath.Clean(filepath.Join(root, "..", "UnionStudio"))
+	if _, err := os.Stat(filepath.Join(peer, "go.mod")); err != nil {
+		return "", ""
+	}
+	sub, head := gitRev(usDir), gitRev(peer)
+	if sub == "unknown" || head == "unknown" || sub == head {
+		return "", ""
+	}
+	// 只有当那份仓库确实包含子模块这个提交时，才能说是子模块落后了。
+	if err := exec.Command("git", "-C", peer, "cat-file", "-e", sub+"^{commit}").Run(); err != nil {
+		return "", ""
+	}
+	return peer, head
 }
 
 // goRun 执行一条命令并把输出接到当前进程，失败时把最后几行带进错误信息。
