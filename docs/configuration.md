@@ -15,7 +15,7 @@
 | `tab` | string | 空 | 浏览器标签文字 |
 | `icon` | string | 空 | 浏览器标签图标，`data:` URI 或站内路径 |
 
-改监听、换插件、换标签与图标都改这里，改完重新组装。**不要直接改 `dist/config.json` 的这些字段**：下次组装会整份重写，手改的会丢。
+改监听、换插件、换标签与图标都改这里，改完重新组装。这几项以 `assembly.json` 为准：临时改 `dist/config.json` 能立刻生效，但下次组装会整份重写，不会留下。
 
 ## dist/config.json
 
